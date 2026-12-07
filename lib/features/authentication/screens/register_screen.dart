@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import '../../auth/data/auth_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -18,8 +19,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _cityController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  
 
   static const Color primary = Color(0xFFF15A00);
   static const Color secondary = Color(0xFFFF8500);
@@ -31,9 +35,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscureConfirmPassword = true;
   bool _acceptedTerms = false;
   bool _isLoading = false;
+  
 
-  String _countryCode = '+212';
-  String _countryFlag = '🇲🇦';
+  String _countryCode = '+971';
+  String _countryName = 'United Arab Emirates';
+
+  final List<Map<String, String>> _gccCountries = [
+    {
+      'name': 'United Arab Emirates',
+      'code': '+971',
+    },
+    {
+      'name': 'Saudi Arabia',
+      'code': '+966',
+    },
+    {
+      'name': 'Kuwait',
+      'code': '+965',
+    },
+    {
+      'name': 'Qatar',
+      'code': '+974',
+    },
+    {
+      'name': 'Bahrain',
+      'code': '+973',
+    },
+    {
+      'name': 'Oman',
+      'code': '+968',
+    },
+  ];
+
+  // PASSWORD STRENGTH
 
   double get _passwordStrength {
     final password = _passwordController.text;
@@ -45,7 +79,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (password.length >= 8) score += 0.25;
     if (RegExp(r'[A-Z]').hasMatch(password)) score += 0.25;
     if (RegExp(r'[0-9]').hasMatch(password)) score += 0.25;
-    if (RegExp(r'[^A-Za-z0-9]').hasMatch(password)) score += 0.25;
+    if (RegExp(r'[^A-Za-z0-9]').hasMatch(password)) {
+      score += 0.25;
+    }
 
     return score;
   }
@@ -58,45 +94,87 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Color get _strengthColor {
-    if (_passwordStrength <= 0.25) return const Color(0xFFE54848);
-    if (_passwordStrength <= 0.5) return const Color(0xFFF0A020);
-    if (_passwordStrength <= 0.75) return const Color(0xFF3488D8);
+    if (_passwordStrength <= 0.25) {
+      return const Color(0xFFE54848);
+    }
+
+    if (_passwordStrength <= 0.5) {
+      return const Color(0xFFF0A020);
+    }
+
+    if (_passwordStrength <= 0.75) {
+      return const Color(0xFF3488D8);
+    }
+
     return const Color(0xFF16A36A);
   }
 
-  Future<void> _register() async {
-    FocusScope.of(context).unfocus();
+  // REGISTER
 
-    if (!_formKey.currentState!.validate()) return;
+ 
+Future<void> _register() async {
+  if (!_formKey.currentState!.validate()) return;
 
-    if (!_acceptedTerms) {
-      _showMessage('Please accept the terms and conditions.');
-      return;
-    }
+  if (!_acceptedTerms) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please accept the Terms and Conditions.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
+  }
 
-    setState(() => _isLoading = true);
+  setState(() => _isLoading = true);
 
-    try {
-      // Frontend simulation only.
-      // Backend account creation will be integrated later.
-      await Future.delayed(const Duration(milliseconds: 1300));
+  try {
+    await AuthService.instance.register(
+      firstname: _firstNameController.text.trim(),
+      lastname: _lastNameController.text.trim(),
+      email: _emailController.text.trim(),
+      phone: '$_countryCode${_phoneController.text.trim()}',
+      address: _addressController.text.trim(),
+      city: _cityController.text.trim(),
+      password: _passwordController.text,
+      passwordConfirmation: _confirmPasswordController.text,
+    );
 
-      if (!mounted) return;
+    if (!mounted) return;
 
-      HapticFeedback.mediumImpact();
+    // Show success notification
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Your account has been created successfully. You can now log in.',
+        ),
+        backgroundColor: Color(0xFF16A36A),
+        duration: Duration(seconds: 4),
+      ),
+    );
 
-      context.push(
-        '/verify-account?email=${Uri.encodeComponent(_emailController.text.trim())}',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      _showMessage('Something went wrong. Please try again.');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+    // Redirect to Login instead of Dashboard
+    context.go('/login');
+
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          e.toString().replaceFirst('Exception: ', ''),
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+  } finally {
+    if (mounted) {
+      setState(() => _isLoading = false);
     }
   }
+}
+
+
+  // MESSAGE
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -104,6 +182,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         content: Text(message),
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark,
+        duration: const Duration(seconds: 3),
       ),
     );
   }
@@ -114,8 +193,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _lastNameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
+    _addressController.dispose();
+    _cityController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+
     super.dispose();
   }
 
@@ -130,6 +212,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             right: -100,
             child: _ambientCircle(300),
           ),
+
           SafeArea(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -168,6 +251,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // BACKGROUND
+
   Widget _ambientCircle(double size) {
     return Container(
       width: size,
@@ -192,7 +277,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFECE9E6)),
+              border: Border.all(
+                color: const Color(0xFFECE9E6),
+              ),
             ),
             child: const Icon(
               Icons.arrow_back_rounded,
@@ -201,7 +288,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ),
+
         const Spacer(),
+
         const Text(
           'X10 SHIPPING',
           style: TextStyle(
@@ -211,7 +300,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             fontSize: 13,
           ),
         ),
+
         const Spacer(),
+
         const SizedBox(width: 42),
       ],
     );
@@ -291,6 +382,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 15),
 
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _textField(
@@ -302,11 +394,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     if (value == null || value.trim().isEmpty) {
                       return 'Required';
                     }
+
                     return null;
                   },
                 ),
               ),
+
               const SizedBox(width: 12),
+
               Expanded(
                 child: _textField(
                   label: 'Last name',
@@ -317,6 +412,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     if (value == null || value.trim().isEmpty) {
                       return 'Required';
                     }
+
                     return null;
                   },
                 ),
@@ -336,10 +432,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               if (value == null || value.trim().isEmpty) {
                 return 'Email is required';
               }
-              if (!RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]+$')
-                  .hasMatch(value.trim())) {
+
+              if (!RegExp(
+                r'^[\w.+-]+@[\w-]+\.[\w.-]+$',
+              ).hasMatch(value.trim())) {
                 return 'Invalid email address';
               }
+
               return null;
             },
           ),
@@ -347,6 +446,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 20),
 
           _buildPhoneField(),
+
+          const SizedBox(height: 20),
+
+          _textField(
+            label: 'Address',
+            hint: 'Street, building, apartment...',
+            controller: _addressController,
+            icon: Icons.location_on_outlined,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Address is required';
+              }
+
+              if (value.trim().length < 5) {
+                return 'Please enter a valid address';
+              }
+
+              return null;
+            },
+          ),
+
+          const SizedBox(height: 20),
+
+          _textField(
+            label: 'City',
+            hint: 'Enter your city',
+            controller: _cityController,
+            icon: Icons.location_city_outlined,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'City is required';
+              }
+
+              return null;
+            },
+          ),
 
           const SizedBox(height: 27),
 
@@ -376,6 +511,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.08);
   }
 
+  // SECTION TITLE
+
   Widget _sectionTitle(String title) {
     return Row(
       children: [
@@ -387,7 +524,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             borderRadius: BorderRadius.circular(5),
           ),
         ),
+
         const SizedBox(width: 9),
+
         Text(
           title,
           style: const TextStyle(
@@ -400,6 +539,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ],
     );
   }
+
+  // TEXT FIELD
 
   Widget _textField({
     required String label,
@@ -420,13 +561,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
+
         const SizedBox(height: 8),
+
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
-          textCapitalization: keyboardType == TextInputType.text
-              ? TextCapitalization.words
-              : TextCapitalization.none,
+          textCapitalization:
+              keyboardType == TextInputType.text
+                  ? TextCapitalization.words
+                  : TextCapitalization.none,
           style: const TextStyle(
             fontSize: 12,
             color: dark,
@@ -442,6 +586,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // INPUT DECORATION
+
   InputDecoration _inputDecoration({
     required String hint,
     required IconData icon,
@@ -452,38 +598,62 @@ class _RegisterScreenState extends State<RegisterScreen> {
         color: Color(0xFFB4B7BF),
         fontSize: 11,
       ),
-      prefixIcon: Icon(icon, size: 18, color: muted),
+
+      prefixIcon: Icon(
+        icon,
+        size: 18,
+        color: muted,
+      ),
+
       filled: true,
       fillColor: Colors.white,
+
       contentPadding: const EdgeInsets.symmetric(
         horizontal: 13,
         vertical: 17,
       ),
+
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: Color(0xFFECE9E6)),
+        borderSide: const BorderSide(
+          color: Color(0xFFECE9E6),
+        ),
       ),
+
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: Color(0xFFECE9E6)),
+        borderSide: const BorderSide(
+          color: Color(0xFFECE9E6),
+        ),
       ),
+
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: primary, width: 1.4),
+        borderSide: const BorderSide(
+          color: primary,
+          width: 1.4,
+        ),
       ),
+
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: Color(0xFFE54848)),
+        borderSide: const BorderSide(
+          color: Color(0xFFE54848),
+        ),
       ),
+
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: Color(0xFFE54848)),
+        borderSide: const BorderSide(
+          color: Color(0xFFE54848),
+        ),
       ),
+
       errorStyle: const TextStyle(fontSize: 9),
     );
   }
 
-  // PHONE
+  // PHONE FIELD
 
   Widget _buildPhoneField() {
     return Column(
@@ -497,26 +667,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
+
         const SizedBox(height: 8),
+
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             GestureDetector(
               onTap: _showCountryPicker,
               child: Container(
                 height: 55,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: const Color(0xFFECE9E6)),
+                  border: Border.all(
+                    color: const Color(0xFFECE9E6),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Text(
-                      _countryFlag,
-                      style: const TextStyle(fontSize: 19),
-                    ),
-                    const SizedBox(width: 6),
                     Text(
                       _countryCode,
                       style: const TextStyle(
@@ -525,7 +697,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(width: 4),
+
+                    const SizedBox(width: 5),
+
                     const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       color: muted,
@@ -535,7 +709,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ),
             ),
+
             const SizedBox(width: 9),
+
             Expanded(
               child: TextFormField(
                 controller: _phoneController,
@@ -558,39 +734,49 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   if (value == null || value.trim().isEmpty) {
                     return 'Required';
                   }
-                  if (value.replaceAll(' ', '').length < 7) {
+
+                  final digits = value.replaceAll(
+                    RegExp(r'\D'),
+                    '',
+                  );
+
+                  if (digits.length < 7 || digits.length > 12) {
                     return 'Invalid number';
                   }
+
                   return null;
                 },
               ),
             ),
           ],
         ),
+
+        const SizedBox(height: 6),
+
+        Text(
+          _countryName,
+          style: const TextStyle(
+            color: muted,
+            fontSize: 10,
+          ),
+        ),
       ],
     );
   }
 
-  void _showCountryPicker() {
-    final countries = [
-      {'flag': '🇲🇦', 'name': 'Morocco', 'code': '+212'},
-      {'flag': '🇫🇷', 'name': 'France', 'code': '+33'},
-      {'flag': '🇪🇸', 'name': 'Spain', 'code': '+34'},
-      {'flag': '🇧🇪', 'name': 'Belgium', 'code': '+32'},
-      {'flag': '🇺🇸', 'name': 'United States', 'code': '+1'},
-      {'flag': '🇬🇧', 'name': 'United Kingdom', 'code': '+44'},
-      {'flag': '🇩🇪', 'name': 'Germany', 'code': '+49'},
-      {'flag': '🇨🇦', 'name': 'Canada', 'code': '+1'},
-    ];
+  // COUNTRY PICKER
 
+  void _showCountryPicker() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(25),
+        ),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -605,7 +791,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
+
                 const SizedBox(height: 20),
+
                 const Text(
                   'Select your country',
                   style: TextStyle(
@@ -614,44 +802,57 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     fontWeight: FontWeight.w900,
                   ),
                 ),
+
                 const SizedBox(height: 15),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: countries.length,
-                    itemBuilder: (context, index) {
-                      final country = countries[index];
-                      return ListTile(
-                        leading: Text(
-                          country['flag']!,
-                          style: const TextStyle(fontSize: 23),
-                        ),
-                        title: Text(
-                          country['name']!,
-                          style: const TextStyle(
-                            color: dark,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        trailing: Text(
+
+                ..._gccCountries.map((country) {
+                  final selected =
+                      country['code'] == _countryCode;
+
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+
+                    title: Text(
+                      country['name']!,
+                      style: const TextStyle(
+                        color: dark,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
                           country['code']!,
                           style: const TextStyle(
                             color: muted,
                             fontSize: 12,
                           ),
                         ),
-                        onTap: () {
-                          setState(() {
-                            _countryFlag = country['flag']!;
-                            _countryCode = country['code']!;
-                          });
-                          Navigator.pop(context);
-                        },
-                      );
+
+                        if (selected) ...[
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.check_circle,
+                            color: primary,
+                            size: 18,
+                          ),
+                        ],
+                      ],
+                    ),
+
+                    onTap: () {
+                      setState(() {
+                        _countryCode = country['code']!;
+                        _countryName = country['name']!;
+                      });
+
+                      Navigator.pop(sheetContext);
                     },
-                  ),
-                ),
+                  );
+                }),
               ],
             ),
           ),
@@ -660,7 +861,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  // PASSWORD
+  // PASSWORD FIELD
 
   Widget _passwordField() {
     return Column(
@@ -674,12 +875,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
+
         const SizedBox(height: 8),
+
         TextFormField(
           controller: _passwordController,
           obscureText: _obscurePassword,
           onChanged: (_) => setState(() {}),
-          style: const TextStyle(fontSize: 12, color: dark),
+          style: const TextStyle(
+            fontSize: 12,
+            color: dark,
+          ),
           decoration: _inputDecoration(
             hint: 'Create a password',
             icon: Icons.lock_outline_rounded,
@@ -703,9 +909,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             if (value == null || value.isEmpty) {
               return 'Password is required';
             }
+
             if (value.length < 8) {
               return 'At least 8 characters required';
             }
+
             return null;
           },
         ),
@@ -713,7 +921,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // PASSWORD STRENGTH
+
   Widget _buildPasswordStrength() {
+    final isEmpty = _passwordController.text.isEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -723,7 +935,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: _passwordStrength),
+                  tween: Tween(
+                    begin: 0,
+                    end: _passwordStrength,
+                  ),
                   duration: const Duration(milliseconds: 350),
                   builder: (context, value, child) {
                     return LinearProgressIndicator(
@@ -738,26 +953,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ),
             ),
+
             const SizedBox(width: 12),
+
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: Text(
-                _passwordController.text.isEmpty
-                    ? 'Password strength'
-                    : _strengthLabel,
-                key: ValueKey(_strengthLabel + _passwordController.text.isEmpty.toString()),
+                isEmpty ? 'Password strength' : _strengthLabel,
+                key: ValueKey(
+                  '${_strengthLabel}_${_passwordController.text.isEmpty}',
+                ),
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
-                  color: _passwordController.text.isEmpty
-                      ? muted
-                      : _strengthColor,
+                  color: isEmpty ? muted : _strengthColor,
                 ),
               ),
             ),
           ],
         ),
+
         const SizedBox(height: 7),
+
         const Text(
           'Use 8+ characters, uppercase letters, numbers and symbols.',
           style: TextStyle(
@@ -768,6 +985,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ],
     );
   }
+
+  // CONFIRM PASSWORD
 
   Widget _confirmPasswordField() {
     return Column(
@@ -781,11 +1000,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
+
         const SizedBox(height: 8),
+
         TextFormField(
           controller: _confirmPasswordController,
           obscureText: _obscureConfirmPassword,
-          style: const TextStyle(fontSize: 12, color: dark),
+          style: const TextStyle(
+            fontSize: 12,
+            color: dark,
+          ),
           decoration: _inputDecoration(
             hint: 'Confirm your password',
             icon: Icons.lock_reset_rounded,
@@ -793,7 +1017,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             suffixIcon: IconButton(
               onPressed: () {
                 setState(() {
-                  _obscureConfirmPassword = !_obscureConfirmPassword;
+                  _obscureConfirmPassword =
+                      !_obscureConfirmPassword;
                 });
               },
               icon: Icon(
@@ -809,9 +1034,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             if (value == null || value.isEmpty) {
               return 'Please confirm your password';
             }
+
             if (value != _passwordController.text) {
               return 'Passwords do not match';
             }
+
             return null;
           },
         ),
@@ -824,7 +1051,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget _buildTerms() {
     return GestureDetector(
       onTap: () {
-        setState(() => _acceptedTerms = !_acceptedTerms);
+        setState(() {
+          _acceptedTerms = !_acceptedTerms;
+        });
       },
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -850,7 +1079,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   )
                 : null,
           ),
+
           const SizedBox(width: 11),
+
           const Expanded(
             child: Text.rich(
               TextSpan(
@@ -861,6 +1092,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 children: [
                   TextSpan(text: 'I agree to the '),
+
                   TextSpan(
                     text: 'Terms of Service',
                     style: TextStyle(
@@ -868,7 +1100,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+
                   TextSpan(text: ' and '),
+
                   TextSpan(
                     text: 'Privacy Policy',
                     style: TextStyle(
@@ -876,6 +1110,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+
                   TextSpan(text: '.'),
                 ],
               ),
@@ -886,7 +1121,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  // BUTTON
+  // REGISTER BUTTON
 
   Widget _buildRegisterButton() {
     return SizedBox(
@@ -936,7 +1171,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         fontSize: 14,
                       ),
                     ),
+
                     SizedBox(width: 12),
+
                     Icon(
                       Icons.arrow_forward_rounded,
                       color: Colors.white,
@@ -957,8 +1194,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
       children: [
         const Text(
           'Already have an account? ',
-          style: TextStyle(color: muted, fontSize: 11),
+          style: TextStyle(
+            color: muted,
+            fontSize: 11,
+          ),
         ),
+
         GestureDetector(
           onTap: () => context.go('/login'),
           child: const Text(
@@ -974,6 +1215,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // SECURITY FOOTER
+
   Widget _buildSecurityFooter() {
     return const Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -983,7 +1226,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
           color: Color(0xFF16A36A),
           size: 15,
         ),
+
         SizedBox(width: 7),
+
         Text(
           'Your information is protected',
           style: TextStyle(

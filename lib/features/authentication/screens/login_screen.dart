@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../auth/data/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -29,6 +29,10 @@ class _LoginScreenState extends State<LoginScreen> {
   static const Color muted = Color(0xFF858B98);
   static const Color background = Color(0xFFFFFBF8);
 
+  // =========================================================
+  // LOGIN API
+  // =========================================================
+
   Future<void> _login() async {
     FocusScope.of(context).unfocus();
 
@@ -37,18 +41,10 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Temporary frontend authentication.
-      // Replace this block with the real API request later.
-      await Future.delayed(const Duration(milliseconds: 1400));
-
-      await AppConstants.storage.write(
-        key: 'auth_token',
-        value: 'x10_demo_customer_token',
-      );
-
-      await AppConstants.storage.write(
-        key: 'user_role',
-        value: AppConstants.customerRole,
+      await AuthService.instance.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        rememberMe: _rememberMe,
       );
 
       if (!mounted) return;
@@ -56,15 +52,24 @@ class _LoginScreenState extends State<LoginScreen> {
       HapticFeedback.mediumImpact();
 
       context.go('/home');
+
     } catch (e) {
       if (!mounted) return;
 
+      final message = e.toString().replaceFirst(
+        'Exception: ',
+        '',
+      );
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to sign in. Please try again.'),
+        SnackBar(
+          content: Text(message),
           behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFFE54848),
+          duration: const Duration(seconds: 4),
         ),
       );
+
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -87,7 +92,6 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: background,
       body: Stack(
         children: [
-          // Ambient background
           Positioned(
             top: -130,
             right: -100,
@@ -156,6 +160,10 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // =========================================================
+  // AMBIENT BACKGROUND
+  // =========================================================
+
   Widget _ambientCircle(double size) {
     return Container(
       width: size,
@@ -167,9 +175,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // TOP BAR
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildTopBar() {
     return Row(
@@ -201,9 +209,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
         const SizedBox(width: 11),
 
-        Column(
+        const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
+          children: [
             Text(
               'X10 SHIPPING',
               style: TextStyle(
@@ -236,7 +244,9 @@ class _LoginScreenState extends State<LoginScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: const Color(0xFFF0EAE5)),
+            border: Border.all(
+              color: const Color(0xFFF0EAE5),
+            ),
           ),
           child: const Row(
             children: [
@@ -261,9 +271,9 @@ class _LoginScreenState extends State<LoginScreen> {
     ).animate().fadeIn(duration: 500.ms).slideY(begin: -0.15);
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // WELCOME SECTION
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildWelcomeSection() {
     return Column(
@@ -340,9 +350,9 @@ class _LoginScreenState extends State<LoginScreen> {
         );
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // LOGIN FORM
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildLoginForm() {
     return Form(
@@ -396,6 +406,10 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // =========================================================
+  // EMAIL FIELD
+  // =========================================================
+
   Widget _buildEmailField() {
     return TextFormField(
       controller: _emailController,
@@ -427,6 +441,10 @@ class _LoginScreenState extends State<LoginScreen> {
       },
     );
   }
+
+  // =========================================================
+  // PASSWORD FIELD
+  // =========================================================
 
   Widget _buildPasswordField() {
     return TextFormField(
@@ -464,14 +482,18 @@ class _LoginScreenState extends State<LoginScreen> {
           return 'Please enter your password';
         }
 
-        if (value.length < 6) {
-          return 'Password must contain at least 6 characters';
+        if (value.length < 8) {
+          return 'Password must contain at least 8 characters';
         }
 
         return null;
       },
     );
   }
+
+  // =========================================================
+  // INPUT DECORATION
+  // =========================================================
 
   InputDecoration _inputDecoration({
     required String hint,
@@ -534,16 +556,18 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // FORM OPTIONS
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildFormOptions() {
     return Row(
       children: [
         GestureDetector(
           onTap: () {
-            setState(() => _rememberMe = !_rememberMe);
+            setState(() {
+              _rememberMe = !_rememberMe;
+            });
           },
           child: Row(
             children: [
@@ -568,7 +592,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       )
                     : null,
               ),
+
               const SizedBox(width: 9),
+
               const Text(
                 'Remember me',
                 style: TextStyle(
@@ -598,9 +624,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // LOGIN BUTTON
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildLoginButton() {
     return SizedBox(
@@ -670,9 +696,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---------------------------------------------------------
-  // REGISTER
-  // ---------------------------------------------------------
+  // =========================================================
+  // REGISTER SECTION
+  // =========================================================
 
   Widget _buildRegisterSection() {
     return Row(
@@ -700,9 +726,9 @@ class _LoginScreenState extends State<LoginScreen> {
     ).animate().fadeIn(delay: 500.ms);
   }
 
-  // ---------------------------------------------------------
+  // =========================================================
   // FOOTER
-  // ---------------------------------------------------------
+  // =========================================================
 
   Widget _buildFooter() {
     return Column(
