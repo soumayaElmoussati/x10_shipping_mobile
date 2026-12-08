@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geocoding/geocoding.dart';
 
 import '../../dashboard/widgets/dashboard_drawer.dart';
 import '../../../shared/widgets/custom_selection_field.dart';
@@ -26,7 +29,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   final _lengthController = TextEditingController();
   final _widthController = TextEditingController();
   final _heightController = TextEditingController();
-  final _declaredValueController = TextEditingController();
   final _notesController = TextEditingController();
 
   static const Color _primary = Color(0xFFF15A00);
@@ -38,11 +40,23 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   static const Color _success = Color(0xFF16A36A);
   static const Color _error = Color(0xFFE54848);
 
+
+
   String _originCountry = 'Saudi Arabia';
   String _originCity = 'Riyadh';
+
+  String _destinationCountry = 'United Arab Emirates';
   String _destinationCity = 'Dubai';
+
   String _parcelType = 'Documents';
   String _deliveryType = 'Standard';
+
+  // Payment responsibility
+  String _paymentResponsibility = 'Sender';
+
+  // Selected map coordinates
+  LatLng? _pickupCoordinates;
+  LatLng? _deliveryCoordinates;
 
   DateTime? _preferredDate;
   bool _isSubmitting = false;
@@ -57,7 +71,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
     _lengthController.dispose();
     _widthController.dispose();
     _heightController.dispose();
-    _declaredValueController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -125,6 +138,15 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   // COUNTRY AND CITY DATA
   // --------------------------------------------------
 
+  static const List<String> _countries = [
+    'United Arab Emirates',
+    'Saudi Arabia',
+    'Qatar',
+    'Oman',
+    'Bahrain',
+    'Kuwait',
+  ];
+
   List<String> _citiesForCountry(String country) {
     switch (country) {
       case 'Saudi Arabia':
@@ -174,8 +196,193 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
           'Abu Dhabi',
           'Sharjah',
           'Ajman',
+          'Ras Al Khaimah',
+          'Fujairah',
+          'Umm Al Quwain',
         ];
     }
+  }
+
+  // --------------------------------------------------
+  // MAP INITIAL POSITIONS
+  // --------------------------------------------------
+
+  LatLng _coordinatesForCity(String city) {
+    const cityCoordinates = {
+      'Riyadh': LatLng(24.7136, 46.6753),
+      'Jeddah': LatLng(21.4858, 39.1925),
+      'Dammam': LatLng(26.4207, 50.0888),
+      'Mecca': LatLng(21.3891, 39.8579),
+      'Medina': LatLng(24.5247, 39.5692),
+      'Doha': LatLng(25.2854, 51.5310),
+      'Al Wakrah': LatLng(25.1659, 51.5976),
+      'Al Rayyan': LatLng(25.2919, 51.4244),
+      'Lusail': LatLng(25.4200, 51.4900),
+      'Muscat': LatLng(23.5880, 58.3829),
+      'Salalah': LatLng(17.0194, 54.0897),
+      'Sohar': LatLng(24.3643, 56.7468),
+      'Nizwa': LatLng(22.9333, 57.5333),
+      'Manama': LatLng(26.2285, 50.5860),
+      'Riffa': LatLng(26.1300, 50.5550),
+      'Muharraq': LatLng(26.2572, 50.6119),
+      'Hamad Town': LatLng(26.1128, 50.5139),
+      'Kuwait City': LatLng(29.3759, 47.9774),
+      'Hawalli': LatLng(29.3328, 48.0286),
+      'Salmiya': LatLng(29.3339, 48.0761),
+      'Farwaniya': LatLng(29.2775, 47.9586),
+      'Dubai': LatLng(25.2048, 55.2708),
+      'Abu Dhabi': LatLng(24.4539, 54.3773),
+      'Sharjah': LatLng(25.3463, 55.4209),
+      'Ajman': LatLng(25.4052, 55.5136),
+      'Ras Al Khaimah': LatLng(25.7895, 55.9432),
+      'Fujairah': LatLng(25.1288, 56.3265),
+      'Umm Al Quwain': LatLng(25.5647, 55.5533),
+    };
+
+    return cityCoordinates[city] ??
+        const LatLng(25.2048, 55.2708);
+  }
+
+  // --------------------------------------------------
+  // MAP PICKER
+  // --------------------------------------------------
+
+  Future<void> _selectAddressOnMap({
+    required bool isPickup,
+  }) async {
+    final initialPosition = _coordinatesForCity(
+      isPickup ? _originCity : _destinationCity,
+    );
+
+    final result = await Navigator.of(context).push<MapLocation>(
+      MaterialPageRoute(
+        builder: (_) => MapLocationPickerScreen(
+          initialPosition: initialPosition,
+        ),
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    setState(() {
+      if (isPickup) {
+        _pickupAddressController.text = result.address;
+        _pickupCoordinates = result.coordinates;
+      } else {
+        _deliveryAddressController.text = result.address;
+        _deliveryCoordinates = result.coordinates;
+      }
+    });
+  }
+
+  // --------------------------------------------------
+  // ADDRESS FIELD
+  // --------------------------------------------------
+
+  Widget _buildAddressField({
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required IconData icon,
+    required bool isPickup,
+  }) {
+    final coordinates =
+        isPickup ? _pickupCoordinates : _deliveryCoordinates;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildTextField(
+          label: label,
+          hint: hint,
+          controller: controller,
+          icon: icon,
+          validator: _requiredValidator,
+          maxLines: 2,
+          onChanged: (_) {
+            if (isPickup) {
+              _pickupCoordinates = null;
+            } else {
+              _deliveryCoordinates = null;
+            }
+          },
+        ),
+        const SizedBox(height: 9),
+        InkWell(
+          onTap: () => _selectAddressOnMap(isPickup: isPickup),
+          borderRadius: BorderRadius.circular(11),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 11,
+            ),
+            decoration: BoxDecoration(
+              color: _primary.withOpacity(0.045),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: _primary.withOpacity(0.18),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.map_outlined,
+                  color: _primary,
+                  size: 18,
+                ),
+                const SizedBox(width: 9),
+                const Expanded(
+                  child: Text(
+                    'Select location on map',
+                    style: TextStyle(
+                      color: _primary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (coordinates != null)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: _success,
+                    size: 17,
+                  )
+                else
+                  const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    color: _primary,
+                    size: 13,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (coordinates != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_rounded,
+                size: 12,
+                color: _success,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  'Location selected: ${coordinates.latitude.toStringAsFixed(5)}, ${coordinates.longitude.toStringAsFixed(5)}',
+                  style: const TextStyle(
+                    color: _success,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 
   // --------------------------------------------------
@@ -266,6 +473,47 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   }
 
   // --------------------------------------------------
+  // REQUEST DATA
+  // --------------------------------------------------
+
+  // Prepared for the future Laravel API integration.
+  // The current submit action remains a frontend simulation.
+
+  Map<String, dynamic> _buildRequestPayload() {
+    return {
+      'origin_country': _originCountry,
+      'origin_city': _originCity,
+      'pickup_address': _pickupAddressController.text.trim(),
+      'pickup_latitude': _pickupCoordinates?.latitude,
+      'pickup_longitude': _pickupCoordinates?.longitude,
+
+      'destination_country': _destinationCountry,
+      'destination_city': _destinationCity,
+      'delivery_address': _deliveryAddressController.text.trim(),
+      'delivery_latitude': _deliveryCoordinates?.latitude,
+      'delivery_longitude': _deliveryCoordinates?.longitude,
+
+      'recipient_name': _recipientNameController.text.trim(),
+      'recipient_phone': _recipientPhoneController.text.trim(),
+
+      'package_type': _parcelType,
+      'weight': double.tryParse(_weightController.text.trim()),
+      'length': double.tryParse(_lengthController.text.trim()),
+      'width': double.tryParse(_widthController.text.trim()),
+      'height': double.tryParse(_heightController.text.trim()),
+
+      'delivery_type': _deliveryType.toLowerCase(),
+      'preferred_pickup_date':
+          _preferredDate?.toIso8601String().split('T').first,
+
+      'payment_responsibility':
+          _paymentResponsibility.toLowerCase(),
+
+      'notes': _notesController.text.trim(),
+    };
+  }
+
+  // --------------------------------------------------
   // SUBMIT REQUEST
   // --------------------------------------------------
 
@@ -287,6 +535,10 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
       );
       return;
     }
+
+    // Available for the future API integration.
+    final requestData = _buildRequestPayload();
+    debugPrint('Shipment request data: $requestData');
 
     setState(() => _isSubmitting = true);
 
@@ -390,7 +642,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _background,
-
       drawer: DashboardDrawer(
         customerName: 'Soumaya',
         customerEmail: 'soumaya@example.com',
@@ -399,7 +650,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
         onItemSelected: _handleDrawerNavigation,
         onLogout: _handleLogout,
       ),
-
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
@@ -453,7 +703,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
           ),
         ),
       ),
-
       body: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -510,6 +759,17 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
 
               _buildSectionTitle(
                 '05',
+                'Payment Responsibility',
+                'Who will pay for this shipment?',
+                Icons.payment_rounded,
+              ),
+              const SizedBox(height: 14),
+              _buildPaymentSection(),
+
+              const SizedBox(height: 26),
+
+              _buildSectionTitle(
+                '06',
                 'Additional Instructions',
                 'Anything else we should know?',
                 Icons.edit_note_rounded,
@@ -538,7 +798,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
           ),
         ),
       ),
-
       bottomNavigationBar: _buildBottomNavigation(),
     );
   }
@@ -681,36 +940,20 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
             hint: 'Select origin country',
             value: _originCountry,
             leadingIcon: Icons.public_rounded,
-            options: const [
-              SelectionOption(
-                label: 'United Arab Emirates',
-                icon: Icons.location_on_outlined,
-              ),
-              SelectionOption(
-                label: 'Saudi Arabia',
-                icon: Icons.location_on_outlined,
-              ),
-              SelectionOption(
-                label: 'Qatar',
-                icon: Icons.location_on_outlined,
-              ),
-              SelectionOption(
-                label: 'Oman',
-                icon: Icons.location_on_outlined,
-              ),
-              SelectionOption(
-                label: 'Bahrain',
-                icon: Icons.location_on_outlined,
-              ),
-              SelectionOption(
-                label: 'Kuwait',
-                icon: Icons.location_on_outlined,
-              ),
-            ],
+            options: _countries
+                .map(
+                  (country) => SelectionOption(
+                    label: country,
+                    icon: Icons.location_on_outlined,
+                  ),
+                )
+                .toList(),
             onChanged: (value) {
               setState(() {
                 _originCountry = value;
                 _originCity = _citiesForCountry(value).first;
+                _pickupCoordinates = null;
+                _pickupAddressController.clear();
               });
             },
           ),
@@ -731,117 +974,81 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                 )
                 .toList(),
             onChanged: (value) {
-              setState(() => _originCity = value);
+              setState(() {
+                _originCity = value;
+                _pickupCoordinates = null;
+              });
             },
           ),
 
           const SizedBox(height: 15),
 
-          _buildTextField(
+          _buildAddressField(
             label: 'Pickup Address',
             hint: 'Enter complete pickup address',
             controller: _pickupAddressController,
             icon: Icons.home_outlined,
-            validator: _requiredValidator,
-            maxLines: 2,
+            isPickup: true,
           ),
 
           const SizedBox(height: 18),
-
           Container(height: 1, color: _border),
-
           const SizedBox(height: 18),
 
-          Row(
-            children: [
-              const Icon(
-                Icons.flag_rounded,
-                color: _success,
-                size: 19,
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Destination Country',
-                  style: TextStyle(
-                    color: _dark,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+          CustomSelectionField(
+            label: 'Destination Country',
+            hint: 'Select destination country',
+            value: _destinationCountry,
+            leadingIcon: Icons.flag_rounded,
+            options: _countries
+                .map(
+                  (country) => SelectionOption(
+                    label: country,
+                    icon: Icons.location_on_outlined,
                   ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: _success.withOpacity(0.09),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'UAE',
-                  style: TextStyle(
-                    color: _success,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
+                )
+                .toList(),
+            onChanged: (value) {
+              setState(() {
+                _destinationCountry = value;
+                _destinationCity = _citiesForCountry(value).first;
+                _deliveryCoordinates = null;
+                _deliveryAddressController.clear();
+              });
+            },
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 15),
 
           CustomSelectionField(
             label: 'Destination City',
             hint: 'Select destination city',
             value: _destinationCity,
             leadingIcon: Icons.location_on_outlined,
-            options: const [
-              SelectionOption(
-                label: 'Dubai',
-                icon: Icons.location_city_outlined,
-              ),
-              SelectionOption(
-                label: 'Abu Dhabi',
-                icon: Icons.location_city_outlined,
-              ),
-              SelectionOption(
-                label: 'Sharjah',
-                icon: Icons.location_city_outlined,
-              ),
-              SelectionOption(
-                label: 'Ajman',
-                icon: Icons.location_city_outlined,
-              ),
-              SelectionOption(
-                label: 'Ras Al Khaimah',
-                icon: Icons.landscape_outlined,
-              ),
-              SelectionOption(
-                label: 'Fujairah',
-                icon: Icons.waves_outlined,
-              ),
-              SelectionOption(
-                label: 'Umm Al Quwain',
-                icon: Icons.location_city_outlined,
-              ),
-            ],
+            options: _citiesForCountry(_destinationCountry)
+                .map(
+                  (city) => SelectionOption(
+                    label: city,
+                    icon: Icons.location_city_outlined,
+                  ),
+                )
+                .toList(),
             onChanged: (value) {
-              setState(() => _destinationCity = value);
+              setState(() {
+                _destinationCity = value;
+                _deliveryCoordinates = null;
+              });
             },
           ),
 
           const SizedBox(height: 15),
 
-          _buildTextField(
+          _buildAddressField(
             label: 'Delivery Address',
             hint: 'Enter recipient delivery address',
             controller: _deliveryAddressController,
             icon: Icons.place_outlined,
-            validator: _requiredValidator,
-            maxLines: 2,
+            isPickup: false,
           ),
         ],
       ),
@@ -977,30 +1184,6 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                 ),
               ),
             ],
-          ),
-
-          const SizedBox(height: 16),
-
-          _buildTextField(
-            label: 'Declared Value (AED)',
-            hint: 'e.g. 500',
-            controller: _declaredValueController,
-            icon: Icons.payments_outlined,
-            keyboardType: const TextInputType.numberWithOptions(
-              decimal: true,
-            ),
-            validator: _numberValidator,
-          ),
-
-          const SizedBox(height: 8),
-
-          const Text(
-            'Enter the estimated value of the contents for shipment documentation.',
-            style: TextStyle(
-              color: _muted,
-              fontSize: 10,
-              height: 1.4,
-            ),
           ),
         ],
       ),
@@ -1270,6 +1453,125 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   }
 
   // --------------------------------------------------
+  // PAYMENT RESPONSIBILITY
+  // --------------------------------------------------
+
+  Widget _buildPaymentSection() {
+    return _buildCard(
+      child: Column(
+        children: [
+          _buildPaymentOption(
+            title: 'Sender',
+            subtitle: 'I will pay for this shipment.',
+            description: 'The person requesting the shipment pays.',
+            icon: Icons.person_outline_rounded,
+            value: 'Sender',
+          ),
+          const SizedBox(height: 10),
+          _buildPaymentOption(
+            title: 'Recipient',
+            subtitle: 'The recipient will pay.',
+            description: 'The person receiving the parcel pays.',
+            icon: Icons.person_pin_circle_outlined,
+            value: 'Recipient',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentOption({
+    required String title,
+    required String subtitle,
+    required String description,
+    required IconData icon,
+    required String value,
+  }) {
+    final selected = _paymentResponsibility == value;
+
+    return InkWell(
+      onTap: () {
+        setState(() => _paymentResponsibility = value);
+      },
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: selected
+              ? _primary.withOpacity(0.055)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? _primary : _border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: selected
+                    ? _primary.withOpacity(0.12)
+                    : _background,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                icon,
+                color: selected ? _primary : _muted,
+                size: 21,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: _dark,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: _dark,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 9,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              color: selected ? _primary : _muted,
+              size: 21,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
   // ADDITIONAL NOTES
   // --------------------------------------------------
 
@@ -1383,6 +1685,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
     String? Function(String?)? validator,
     TextInputType? keyboardType,
     int maxLines = 1,
+    ValueChanged<String>? onChanged,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1401,6 +1704,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
           validator: validator,
           keyboardType: keyboardType,
           maxLines: maxLines,
+          onChanged: onChanged,
           style: const TextStyle(
             color: _dark,
             fontSize: 12,
@@ -1576,6 +1880,514 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ==================================================
+// MAP LOCATION MODEL
+// ==================================================
+
+class MapLocation {
+  final String address;
+  final LatLng coordinates;
+
+  const MapLocation({
+    required this.address,
+    required this.coordinates,
+  });
+}
+
+// ==================================================
+// GOOGLE MAP LOCATION PICKER SCREEN
+// ==================================================
+
+class MapLocationPickerScreen extends StatefulWidget {
+  final LatLng initialPosition;
+
+  const MapLocationPickerScreen({
+    super.key,
+    required this.initialPosition,
+  });
+
+  @override
+  State<MapLocationPickerScreen> createState() =>
+      _MapLocationPickerScreenState();
+}
+
+class _MapLocationPickerScreenState
+    extends State<MapLocationPickerScreen> {
+  static const Color _primary = Color(0xFFF15A00);
+  static const Color _dark = Color(0xFF20242C);
+  static const Color _muted = Color(0xFF858B98);
+  static const Color _border = Color(0xFFE8EAF0);
+
+    final Geocoding _geocoding = Geocoding();
+
+  GoogleMapController? _mapController;
+
+  late LatLng _selectedPosition;
+
+  String _selectedAddress = 'Move the map or tap to select a location';
+
+  bool _isLoadingAddress = false;
+  bool _isGettingLocation = false;
+  bool _hasSelectedLocation = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPosition = widget.initialPosition;
+  }
+
+  @override
+  void dispose() {
+    _mapController?.dispose();
+    super.dispose();
+  }
+
+  // --------------------------------------------------
+  // MAP TAP
+  // --------------------------------------------------
+
+  Future<void> _onMapTap(LatLng position) async {
+    setState(() {
+      _selectedPosition = position;
+      _hasSelectedLocation = true;
+      _selectedAddress = 'Getting address...';
+    });
+
+    await _getAddressFromCoordinates(position);
+  }
+
+  // --------------------------------------------------
+  // REVERSE GEOCODING
+  // --------------------------------------------------
+
+
+Future<void> _getAddressFromCoordinates(
+  LatLng position,
+) async {
+  setState(() => _isLoadingAddress = true);
+
+  try {
+    final placemarks = await _geocoding.placemarkFromCoordinates(
+      position.latitude,
+      position.longitude,
+    );
+
+    if (!mounted) return;
+
+    if (placemarks.isNotEmpty) {
+      final place = placemarks.first;
+
+      final addressParts = [
+        place.name,
+        place.street,
+        place.subLocality,
+        place.locality,
+        place.administrativeArea,
+        place.postalCode,
+        place.country,
+      ]
+          .where(
+            (part) => part != null && part.trim().isNotEmpty,
+          )
+          .map((part) => part!.trim())
+          .toSet()
+          .toList();
+
+      setState(() {
+        _selectedAddress = addressParts.isNotEmpty
+            ? addressParts.join(', ')
+            : '${position.latitude}, ${position.longitude}';
+
+        _isLoadingAddress = false;
+      });
+    } else {
+      setState(() {
+        _selectedAddress =
+            '${position.latitude}, ${position.longitude}';
+        _isLoadingAddress = false;
+      });
+    }
+  } catch (e) {
+    if (!mounted) return;
+
+    setState(() {
+      _selectedAddress =
+          '${position.latitude.toStringAsFixed(6)}, ${position.longitude.toStringAsFixed(6)}';
+      _isLoadingAddress = false;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Could not retrieve the address. GPS coordinates are available.',
+        ),
+      ),
+    );
+  }
+}
+
+
+  // --------------------------------------------------
+  // CURRENT LOCATION
+  // --------------------------------------------------
+
+  Future<void> _goToCurrentLocation() async {
+    setState(() => _isGettingLocation = true);
+
+    try {
+      final serviceEnabled =
+          await Geolocator.isLocationServiceEnabled();
+
+      if (!serviceEnabled) {
+        throw Exception('Location services are disabled.');
+      }
+
+      LocationPermission permission =
+          await Geolocator.checkPermission();
+
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied) {
+        throw Exception('Location permission was denied.');
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        throw Exception(
+          'Location permission is permanently denied. Enable it in your device settings.',
+        );
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      if (!mounted) return;
+
+      final newPosition = LatLng(
+        position.latitude,
+        position.longitude,
+      );
+
+      setState(() {
+        _selectedPosition = newPosition;
+        _hasSelectedLocation = true;
+      });
+
+      await _mapController?.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: newPosition,
+            zoom: 17,
+          ),
+        ),
+      );
+
+      await _getAddressFromCoordinates(newPosition);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isGettingLocation = false);
+      }
+    }
+  }
+
+  // --------------------------------------------------
+  // CONFIRM LOCATION
+  // --------------------------------------------------
+
+  void _confirmLocation() {
+    if (!_hasSelectedLocation || _isLoadingAddress) {
+      return;
+    }
+
+    Navigator.of(context).pop(
+      MapLocation(
+        address: _selectedAddress,
+        coordinates: _selectedPosition,
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // BUILD
+  // --------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(
+            Icons.arrow_back_rounded,
+            color: _dark,
+          ),
+        ),
+        title: const Text(
+          'Select Location',
+          style: TextStyle(
+            color: _dark,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(
+            height: 1,
+            color: _border,
+          ),
+        ),
+      ),
+      body: Stack(
+        children: [
+          GoogleMap(
+            initialCameraPosition: CameraPosition(
+              target: widget.initialPosition,
+              zoom: 13,
+            ),
+            onMapCreated: (controller) {
+              _mapController = controller;
+            },
+            onTap: _onMapTap,
+            markers: {
+              if (_hasSelectedLocation)
+                Marker(
+                  markerId: const MarkerId('selected_location'),
+                  position: _selectedPosition,
+                  icon: BitmapDescriptor.defaultMarkerWithHue(
+                    BitmapDescriptor.hueOrange,
+                  ),
+                ),
+            },
+            myLocationEnabled: false,
+            myLocationButtonEnabled: false,
+            zoomControlsEnabled: false,
+            mapToolbarEnabled: false,
+          ),
+
+          Positioned(
+            top: 16,
+            left: 16,
+            right: 16,
+            child: Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(13),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.10),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.touch_app_rounded,
+                    color: _primary,
+                    size: 20,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Tap anywhere on the map to select your address.',
+                      style: TextStyle(
+                        color: _dark,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          Positioned(
+            right: 16,
+            bottom: 205,
+            child: Material(
+              color: Colors.white,
+              elevation: 4,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                onTap: _isGettingLocation
+                    ? null
+                    : _goToCurrentLocation,
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: _isGettingLocation
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _primary,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.my_location_rounded,
+                          color: _primary,
+                          size: 22,
+                        ),
+                ),
+              ),
+            ),
+          ),
+
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(
+                18,
+                18,
+                18,
+                24,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(22),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x18000000),
+                    blurRadius: 18,
+                    offset: Offset(0, -5),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Selected Address',
+                      style: TextStyle(
+                        color: _dark,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8F9FB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _border),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            color: _primary,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: _isLoadingAddress
+                                ? const Text(
+                                    'Getting address...',
+                                    style: TextStyle(
+                                      color: _muted,
+                                      fontSize: 11,
+                                    ),
+                                  )
+                                : Text(
+                                    _selectedAddress,
+                                    style: const TextStyle(
+                                      color: _dark,
+                                      fontSize: 11,
+                                      height: 1.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton(
+                        onPressed:
+                            _hasSelectedLocation &&
+                                    !_isLoadingAddress
+                                ? _confirmLocation
+                                : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primary,
+                          disabledBackgroundColor:
+                              _primary.withOpacity(0.35),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 18,
+                            ),
+                            SizedBox(width: 9),
+                            Text(
+                              'Use This Location',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

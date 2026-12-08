@@ -1,125 +1,95 @@
 
 import 'package:flutter/material.dart';
 
-enum TicketStatus {
-  open,
-  inProgress,
-  resolved,
-}
 
-enum TicketPriority {
-  low,
-  medium,
-  high,
-}
 
 class SupportTicket {
-  final String id;
+  final int? databaseId;
+  final String reference;
+  final String email;
+  final String customerName;
   final String subject;
   final String category;
   final String description;
   final String date;
-  final String lastUpdate;
-  final TicketStatus status;
-  final TicketPriority priority;
-  final int replies;
+  final String status;
+  final String priority;
+  final int? customerOwnerId;
+  final String? attachment;
+  final String? attachmentUrl;
 
-  const SupportTicket({
-    required this.id,
+  SupportTicket({
+    this.databaseId,
+    required this.reference,
+    required this.email,
+    required this.customerName,
     required this.subject,
     required this.category,
     required this.description,
     required this.date,
-    required this.lastUpdate,
     required this.status,
     required this.priority,
-    required this.replies,
+    this.customerOwnerId,
+    this.attachment,
+    this.attachmentUrl,
   });
 
-  SupportTicket copyWith({
-    String? id,
-    String? subject,
-    String? category,
-    String? description,
-    String? date,
-    String? lastUpdate,
-    TicketStatus? status,
-    TicketPriority? priority,
-    int? replies,
-  }) {
+  factory SupportTicket.fromJson(Map<String, dynamic> json) {
     return SupportTicket(
-      id: id ?? this.id,
-      subject: subject ?? this.subject,
-      category: category ?? this.category,
-      description: description ?? this.description,
-      date: date ?? this.date,
-      lastUpdate: lastUpdate ?? this.lastUpdate,
-      status: status ?? this.status,
-      priority: priority ?? this.priority,
-      replies: replies ?? this.replies,
+      databaseId: json['id'] is int
+          ? json['id']
+          : int.tryParse('${json['id']}'),
+      reference: json['reference']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      customerName: json['customer_name']?.toString() ?? '',
+      subject: json['subject']?.toString() ?? '',
+      category: json['category']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      date: _formatDate(json['created_at']?.toString()),
+      status: _formatStatus(json['status']?.toString() ?? 'open'),
+      priority: _formatPriority(json['priority']?.toString() ?? 'medium'),
+      customerOwnerId: json['customer_owner_id'] == null
+          ? null
+          : int.tryParse('${json['customer_owner_id']}'),
+      attachment: json['attachment']?.toString(),
+      attachmentUrl: json['attachment_url']?.toString(),
     );
   }
-}
 
-extension TicketStatusStyle on TicketStatus {
-  String get label {
-    switch (this) {
-      case TicketStatus.open:
+  static String _formatStatus(String value) {
+    switch (value.toLowerCase()) {
+      case 'open':
         return 'Open';
-      case TicketStatus.inProgress:
+      case 'in_progress':
         return 'In Progress';
-      case TicketStatus.resolved:
+      case 'waiting_for_customer':
+        return 'Waiting for Customer';
+      case 'resolved':
         return 'Resolved';
+      case 'closed':
+        return 'Closed';
+      default:
+        return value;
     }
   }
 
-  Color get color {
-    switch (this) {
-      case TicketStatus.open:
-        return const Color(0xFFF0A020);
-      case TicketStatus.inProgress:
-        return const Color(0xFF3488D8);
-      case TicketStatus.resolved:
-        return const Color(0xFF16A36A);
-    }
+  static String _formatPriority(String value) {
+    if (value.isEmpty) return 'Medium';
+    return value[0].toUpperCase() + value.substring(1).toLowerCase();
   }
 
-  Color get background {
-    return color.withOpacity(0.10);
-  }
+  static String _formatDate(String? value) {
+    if (value == null || value.isEmpty) return '';
 
-  IconData get icon {
-    switch (this) {
-      case TicketStatus.open:
-        return Icons.schedule_rounded;
-      case TicketStatus.inProgress:
-        return Icons.sync_rounded;
-      case TicketStatus.resolved:
-        return Icons.check_circle_outline_rounded;
-    }
+    final parsed = DateTime.tryParse(value)?.toLocal();
+    if (parsed == null) return value;
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+
+    return '${months[parsed.month - 1]} ${parsed.day}, ${parsed.year}';
   }
 }
 
-extension TicketPriorityStyle on TicketPriority {
-  String get label {
-    switch (this) {
-      case TicketPriority.low:
-        return 'Low';
-      case TicketPriority.medium:
-        return 'Medium';
-      case TicketPriority.high:
-        return 'High';
-    }
-  }
-
-  Color get color {
-    switch (this) {
-      case TicketPriority.low:
-        return const Color(0xFF16A36A);
-      case TicketPriority.medium:
-        return const Color(0xFFF0A020);
-      case TicketPriority.high:
-        return const Color(0xFFE54848);
-    }
-  }
-}
