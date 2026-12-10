@@ -3,8 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/data/auth_service.dart';
+
 class ResetPasswordScreen extends StatefulWidget {
-  const ResetPasswordScreen({super.key});
+  final String email;
+  final String resetToken;
+
+  const ResetPasswordScreen({
+    super.key,
+    required this.email,
+    required this.resetToken,
+  });
 
   @override
   State<ResetPasswordScreen> createState() =>
@@ -65,9 +74,12 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Frontend simulation only.
-      // The real reset-password endpoint will be integrated later.
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await AuthService.instance.resetPassword(
+        email: widget.email,
+        resetToken: widget.resetToken,
+        password: _passwordController.text,
+        passwordConfirmation: _confirmController.text,
+      );
 
       if (!mounted) return;
 
@@ -81,8 +93,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       setState(() => _isLoading = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to reset password. Please try again.'),
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           behavior: SnackBarBehavior.floating,
         ),
       );

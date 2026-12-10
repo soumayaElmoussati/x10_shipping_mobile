@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/data/auth_service.dart';
+
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -32,24 +34,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Simulated frontend request.
-      // Replace with the password-reset API later.
-      await Future.delayed(const Duration(milliseconds: 1400));
+      final email = _emailController.text.trim();
+
+      await AuthService.instance.forgotPassword(email: email);
 
       if (!mounted) return;
 
-      setState(() {
-        _isLoading = false;
-        _emailSent = true;
-      });
+      setState(() => _isLoading = false);
+
+      context.push(
+        '/verify-reset-otp?email=${Uri.encodeQueryComponent(email)}',
+      );
     } catch (e) {
       if (!mounted) return;
 
       setState(() => _isLoading = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to send the reset request.'),
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           behavior: SnackBarBehavior.floating,
         ),
       );

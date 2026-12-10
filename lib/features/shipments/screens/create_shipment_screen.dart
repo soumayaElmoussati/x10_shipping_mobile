@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +8,7 @@ import 'package:geocoding/geocoding.dart';
 
 import '../../dashboard/widgets/dashboard_drawer.dart';
 import '../../../shared/widgets/custom_selection_field.dart';
+import '../services/shipment_request_service.dart';
 
 class CreateShipmentScreen extends StatefulWidget {
   const CreateShipmentScreen({super.key});
@@ -40,6 +40,9 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   static const Color _success = Color(0xFF16A36A);
   static const Color _error = Color(0xFFE54848);
 
+  // Destination accent (origin keeps the brand orange)
+  static const Color _destColor = Color(0xFF2563EB);
+
 
 
   String _originCountry = 'Saudi Arabia';
@@ -47,6 +50,9 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
 
   String _destinationCountry = 'United Arab Emirates';
   String _destinationCity = 'Dubai';
+
+  // GCC dial code of the recipient (follows the destination country)
+  String _phoneCountry = 'United Arab Emirates';
 
   String _parcelType = 'Documents';
   String _deliveryType = 'Standard';
@@ -89,11 +95,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
       'Track Shipments': '/shipments',
       'Notifications': '/notifications',
       'My Profile': '/profile',
-      'Saved Addresses': '/addresses',
-      'Shipment History': '/shipments',
-      'Customer Support': '/support',
       'My Support Tickets': '/support',
-      'Help Center': '/support',
       'Settings': '/settings',
       'About X10': '/about',
     };
@@ -146,6 +148,20 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
     'Bahrain',
     'Kuwait',
   ];
+
+  // GCC calling codes and national number length (without leading 0)
+  static const Map<String, Map<String, dynamic>> _gccPhone = {
+    'United Arab Emirates': {'dial': '+971', 'flag': '🇦🇪', 'length': 9},
+    'Saudi Arabia': {'dial': '+966', 'flag': '🇸🇦', 'length': 9},
+    'Qatar': {'dial': '+974', 'flag': '🇶🇦', 'length': 8},
+    'Oman': {'dial': '+968', 'flag': '🇴🇲', 'length': 8},
+    'Bahrain': {'dial': '+973', 'flag': '🇧🇭', 'length': 8},
+    'Kuwait': {'dial': '+965', 'flag': '🇰🇼', 'length': 8},
+  };
+
+  String get _dialCode => _gccPhone[_phoneCountry]!['dial'] as String;
+  String get _dialFlag => _gccPhone[_phoneCountry]!['flag'] as String;
+  int get _phoneLength => _gccPhone[_phoneCountry]!['length'] as int;
 
   List<String> _citiesForCountry(String country) {
     switch (country) {
@@ -285,6 +301,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
     required TextEditingController controller,
     required IconData icon,
     required bool isPickup,
+    bool showMapPicker = true,
   }) {
     final coordinates =
         isPickup ? _pickupCoordinates : _deliveryCoordinates;
@@ -307,7 +324,8 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
             }
           },
         ),
-        const SizedBox(height: 9),
+        if (showMapPicker) const SizedBox(height: 9),
+        if (showMapPicker)
         InkWell(
           onTap: () => _selectAddressOnMap(isPickup: isPickup),
           borderRadius: BorderRadius.circular(11),
@@ -358,7 +376,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
             ),
           ),
         ),
-        if (coordinates != null) ...[
+        if (showMapPicker && coordinates != null) ...[
           const SizedBox(height: 6),
           Row(
             children: [
@@ -402,10 +420,13 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
       return 'Phone number is required';
     }
 
-    final digits = value.replaceAll(RegExp(r'\D'), '');
+    var digits = value.replaceAll(RegExp(r'\D'), '');
 
-    if (digits.length < 7 || digits.length > 15) {
-      return 'Enter a valid phone number';
+    // Accept a leading 0 typed by the user (e.g. 050 123 4567)
+    if (digits.startsWith('0')) digits = digits.substring(1);
+
+    if (digits.length != _phoneLength) {
+      return 'Enter $_phoneLength digits for $_dialCode';
     }
 
     return null;
@@ -479,6 +500,13 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   // Prepared for the future Laravel API integration.
   // The current submit action remains a frontend simulation.
 
+  String _fullRecipientPhone() {
+    var digits =
+        _recipientPhoneController.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('0')) digits = digits.substring(1);
+    return '$_dialCode$digits';
+  }
+
   Map<String, dynamic> _buildRequestPayload() {
     return {
       'origin_country': _originCountry,
@@ -494,7 +522,8 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
       'delivery_longitude': _deliveryCoordinates?.longitude,
 
       'recipient_name': _recipientNameController.text.trim(),
-      'recipient_phone': _recipientPhoneController.text.trim(),
+      'recipient_phone': _fullRecipientPhone(),
+      'recipient_phone_country_code': _dialCode,
 
       'package_type': _parcelType,
       'weight': double.tryParse(_weightController.text.trim()),
@@ -536,25 +565,33 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
       return;
     }
 
-    // Available for the future API integration.
-    final requestData = _buildRequestPayload();
-    debugPrint('Shipment request data: $requestData');
-
     setState(() => _isSubmitting = true);
 
-    // Frontend simulation. Backend integration will be added later.
-    await Future.delayed(
-      const Duration(milliseconds: 1200),
-    );
+    try {
+      final created = await ShipmentRequestService.instance
+          .createRequest(_buildRequestPayload());
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() => _isSubmitting = false);
+      setState(() => _isSubmitting = false);
 
-    _showSuccessDialog();
+      _showSuccessDialog(created['reference']?.toString() ?? '');
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isSubmitting = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: _error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
-  void _showSuccessDialog() {
+  void _showSuccessDialog(String reference) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -601,6 +638,28 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                     color: _muted,
                   ),
                 ),
+                if (reference.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _primary.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      reference,
+                      style: const TextStyle(
+                        color: _primary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
@@ -932,125 +991,276 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   // --------------------------------------------------
 
   Widget _buildRouteSection() {
-    return _buildCard(
-      child: Column(
-        children: [
-          CustomSelectionField(
-            label: 'Origin Country',
-            hint: 'Select origin country',
-            value: _originCountry,
-            leadingIcon: Icons.public_rounded,
-            options: _countries
-                .map(
-                  (country) => SelectionOption(
-                    label: country,
-                    icon: Icons.location_on_outlined,
+    return Column(
+      children: [
+        _buildRouteCard(
+          color: _primary,
+          tag: 'FROM',
+          title: 'Origin',
+          subtitle: 'Pickup location',
+          icon: Icons.trip_origin_rounded,
+          children: [
+            CustomSelectionField(
+              label: 'Origin Country',
+              hint: 'Select origin country',
+              value: _originCountry,
+              leadingIcon: Icons.public_rounded,
+              options: _countries
+                  .map(
+                    (country) => SelectionOption(
+                      label: country,
+                      icon: Icons.location_on_outlined,
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _originCountry = value;
+                  _originCity = _citiesForCountry(value).first;
+                  _pickupCoordinates = null;
+                  _pickupAddressController.clear();
+                });
+              },
+            ),
+            const SizedBox(height: 15),
+            CustomSelectionField(
+              label: 'Origin City',
+              hint: 'Select origin city',
+              value: _originCity,
+              leadingIcon: Icons.location_city_rounded,
+              options: _citiesForCountry(_originCountry)
+                  .map(
+                    (city) => SelectionOption(
+                      label: city,
+                      icon: Icons.location_on_outlined,
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _originCity = value;
+                  _pickupCoordinates = null;
+                });
+              },
+            ),
+            const SizedBox(height: 15),
+            // Map selection is available for the pickup address only.
+            _buildAddressField(
+              label: 'Pickup Address',
+              hint: 'Enter complete pickup address',
+              controller: _pickupAddressController,
+              icon: Icons.home_outlined,
+              isPickup: true,
+            ),
+          ],
+        ),
+
+        // Connector between origin and destination
+        SizedBox(
+          height: 46,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 2,
+                height: 14,
+                color: _border,
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [_primary, _destColor],
                   ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _originCountry = value;
-                _originCity = _citiesForCountry(value).first;
-                _pickupCoordinates = null;
-                _pickupAddressController.clear();
-              });
-            },
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: _destColor.withOpacity(0.25),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.south_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 2,
+                height: 14,
+                color: _border,
+              ),
+            ],
           ),
+        ),
 
-          const SizedBox(height: 15),
+        _buildRouteCard(
+          color: _destColor,
+          tag: 'TO',
+          title: 'Destination',
+          subtitle: 'Delivery location',
+          icon: Icons.flag_rounded,
+          children: [
+            CustomSelectionField(
+              label: 'Destination Country',
+              hint: 'Select destination country',
+              value: _destinationCountry,
+              leadingIcon: Icons.flag_rounded,
+              options: _countries
+                  .map(
+                    (country) => SelectionOption(
+                      label: country,
+                      icon: Icons.location_on_outlined,
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _destinationCountry = value;
+                  _destinationCity = _citiesForCountry(value).first;
+                  _deliveryCoordinates = null;
+                  _deliveryAddressController.clear();
+                  _phoneCountry = value;
+                });
+              },
+            ),
+            const SizedBox(height: 15),
+            CustomSelectionField(
+              label: 'Destination City',
+              hint: 'Select destination city',
+              value: _destinationCity,
+              leadingIcon: Icons.location_on_outlined,
+              options: _citiesForCountry(_destinationCountry)
+                  .map(
+                    (city) => SelectionOption(
+                      label: city,
+                      icon: Icons.location_city_outlined,
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _destinationCity = value;
+                  _deliveryCoordinates = null;
+                });
+              },
+            ),
+            const SizedBox(height: 15),
+            // Manual address only: no map selection for the destination.
+            _buildAddressField(
+              label: 'Delivery Address',
+              hint: 'Enter recipient delivery address',
+              controller: _deliveryAddressController,
+              icon: Icons.place_outlined,
+              isPickup: false,
+              showMapPicker: false,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
-          CustomSelectionField(
-            label: 'Origin City',
-            hint: 'Select origin city',
-            value: _originCity,
-            leadingIcon: Icons.location_city_rounded,
-            options: _citiesForCountry(_originCountry)
-                .map(
-                  (city) => SelectionOption(
-                    label: city,
-                    icon: Icons.location_on_outlined,
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _originCity = value;
-                _pickupCoordinates = null;
-              });
-            },
-          ),
-
-          const SizedBox(height: 15),
-
-          _buildAddressField(
-            label: 'Pickup Address',
-            hint: 'Enter complete pickup address',
-            controller: _pickupAddressController,
-            icon: Icons.home_outlined,
-            isPickup: true,
-          ),
-
-          const SizedBox(height: 18),
-          Container(height: 1, color: _border),
-          const SizedBox(height: 18),
-
-          CustomSelectionField(
-            label: 'Destination Country',
-            hint: 'Select destination country',
-            value: _destinationCountry,
-            leadingIcon: Icons.flag_rounded,
-            options: _countries
-                .map(
-                  (country) => SelectionOption(
-                    label: country,
-                    icon: Icons.location_on_outlined,
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _destinationCountry = value;
-                _destinationCity = _citiesForCountry(value).first;
-                _deliveryCoordinates = null;
-                _deliveryAddressController.clear();
-              });
-            },
-          ),
-
-          const SizedBox(height: 15),
-
-          CustomSelectionField(
-            label: 'Destination City',
-            hint: 'Select destination city',
-            value: _destinationCity,
-            leadingIcon: Icons.location_on_outlined,
-            options: _citiesForCountry(_destinationCountry)
-                .map(
-                  (city) => SelectionOption(
-                    label: city,
-                    icon: Icons.location_city_outlined,
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _destinationCity = value;
-                _deliveryCoordinates = null;
-              });
-            },
-          ),
-
-          const SizedBox(height: 15),
-
-          _buildAddressField(
-            label: 'Delivery Address',
-            hint: 'Enter recipient delivery address',
-            controller: _deliveryAddressController,
-            icon: Icons.place_outlined,
-            isPickup: false,
+  Widget _buildRouteCard({
+    required Color color,
+    required String tag,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withOpacity(0.28)),
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.07),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              color: color.withOpacity(0.09),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 18),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            color: _muted,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      tag,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(children: children),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1071,16 +1281,187 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
             validator: _requiredValidator,
           ),
           const SizedBox(height: 15),
-          _buildTextField(
-            label: 'Recipient Phone Number',
-            hint: '+971 50 000 0000',
-            controller: _recipientPhoneController,
-            icon: Icons.phone_outlined,
-            keyboardType: TextInputType.phone,
-            validator: _phoneValidator,
-          ),
+          _buildPhoneField(),
         ],
       ),
+    );
+  }
+
+  // --------------------------------------------------
+  // PHONE FIELD (GCC COUNTRY CODES)
+  // --------------------------------------------------
+
+  Future<void> _pickPhoneCountry() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _border,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Select country code',
+                style: TextStyle(
+                  color: _dark,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              ..._gccPhone.entries.map((entry) {
+                final isSelected = entry.key == _phoneCountry;
+
+                return ListTile(
+                  leading: Text(
+                    entry.value['flag'] as String,
+                    style: const TextStyle(fontSize: 24),
+                  ),
+                  title: Text(
+                    entry.key,
+                    style: const TextStyle(
+                      color: _dark,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.value['dial'] as String,
+                        style: TextStyle(
+                          color: isSelected ? _primary : _muted,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (isSelected) ...[
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: _primary,
+                          size: 18,
+                        ),
+                      ],
+                    ],
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, entry.key),
+                );
+              }),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (selected != null && mounted) {
+      setState(() => _phoneCountry = selected);
+    }
+  }
+
+  Widget _buildPhoneField() {
+    OutlineInputBorder border(Color color, [double width = 1]) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: color, width: width),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Recipient Phone Number',
+          style: TextStyle(
+            color: _dark,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _recipientPhoneController,
+          validator: _phoneValidator,
+          keyboardType: TextInputType.phone,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
+            LengthLimitingTextInputFormatter(14),
+          ],
+          style: const TextStyle(
+            color: _dark,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+          decoration: InputDecoration(
+            hintText: '50 000 0000',
+            hintStyle: const TextStyle(
+              color: Color(0xFFADB2BC),
+              fontSize: 11,
+            ),
+            prefixIcon: InkWell(
+              onTap: _pickPhoneCountry,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_dialFlag, style: const TextStyle(fontSize: 19)),
+                    const SizedBox(width: 6),
+                    Text(
+                      _dialCode,
+                      style: const TextStyle(
+                        color: _dark,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: _muted,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 4),
+                    Container(width: 1, height: 22, color: _border),
+                  ],
+                ),
+              ),
+            ),
+            filled: true,
+            fillColor: _background,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 13,
+              vertical: 14,
+            ),
+            border: border(_border),
+            enabledBorder: border(_border),
+            focusedBorder: border(_primary, 1.4),
+            errorBorder: border(_error),
+            focusedErrorBorder: border(_error, 1.4),
+            errorStyle: const TextStyle(fontSize: 10),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'GCC numbers only. The code follows the destination country.',
+          style: TextStyle(color: _muted, fontSize: 9),
+        ),
+      ],
     );
   }
 

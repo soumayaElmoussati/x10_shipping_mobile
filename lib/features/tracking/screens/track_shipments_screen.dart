@@ -158,11 +158,7 @@ class _TrackShipmentsScreenState extends State<TrackShipmentsScreen> {
       'Track Shipments': '/tracking',
       'Notifications': '/notifications',
       'My Profile': '/profile',
-      'Saved Addresses': '/addresses',
-      'Shipment History': '/shipments',
-      'Customer Support': '/support',
       'My Support Tickets': '/support',
-      'Help Center': '/support',
       'Settings': '/settings',
       'About X10': '/about',
     };

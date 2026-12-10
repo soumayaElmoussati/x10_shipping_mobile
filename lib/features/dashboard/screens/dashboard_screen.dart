@@ -1,9 +1,9 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
-import '../data/dashboard_dummy_data.dart';
+import '../models/dashboard_shipment.dart';
+import '../services/dashboard_service.dart';
 import '../widgets/shipment_card.dart';
 import '../widgets/dashboard_drawer.dart';
 import 'package:go_router/go_router.dart';
@@ -21,9 +21,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _activeDrawerItem = 'Dashboard';
 
-static const String _customerName = 'Soumaya El Moussati';
-static const String _customerEmail = 'soumaya@example.com';
-static const String _customerInitials = 'SE';
+  DashboardData? _data;
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  String get _customerName => _capitalize(_data?.user.name ?? '');
+  String get _customerEmail => _data?.user.email ?? '';
+  String get _customerInitials => _data?.user.initials ?? '';
+  String get _firstName => _capitalize(_data?.user.firstname ?? '');
+
+  String _capitalize(String value) => value
+      .split(' ')
+      .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+  }
+
+  Future<void> _loadDashboard({bool showLoader = true}) async {
+    if (showLoader) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    try {
+      final data = await DashboardService.instance.getDashboard();
+
+      if (!mounted) return;
+
+      setState(() {
+        _data = data;
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      final message = e.toString().replaceFirst('Exception: ', '');
+
+      // Expired session: go back to login.
+      if (message.contains('session has expired')) {
+        await AppConstants.storage.delete(key: AppConstants.authTokenKey);
+        if (mounted) context.go('/login');
+        return;
+      }
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = message;
+      });
+    }
+  }
 
   static const Color orange = Color(0xFFF15A00);
   static const Color orangeLight = Color(0xFFFF8500);
@@ -45,7 +98,6 @@ void _handleDrawerNavigation(String item) {
     'Track Shipments': '/shipments',
     'Notifications': '/notifications',
     'My Profile': '/profile',
-    'Saved Addresses': '/addresses',
     'Shipment History': '/shipments',
     'Customer Support': '/support',
     'My Support Tickets': '/support',
@@ -189,8 +241,13 @@ void _onNavigationTap(int index) {
 
       body: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
+        child: RefreshIndicator(
+          color: orange,
+          onRefresh: () => _loadDashboard(showLoader: false),
+          child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
@@ -211,13 +268,23 @@ void _onNavigationTap(int index) {
                   const SizedBox(height: 27),
 
                   _buildSectionHeading(
-                    title: 'Overviewe',
+                    title: 'Overview',
                     subtitle: 'Track your activity',
                   ).animate().fadeIn(delay: 150.ms),
 
                   const SizedBox(height: 15),
 
-                  _buildStatistics(),
+                  if (_isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 50),
+                      child: Center(
+                        child: CircularProgressIndicator(color: orange),
+                      ),
+                    )
+                  else if (_errorMessage != null)
+                    _buildErrorCard()
+                  else
+                    _buildStatistics(),
 
                   const SizedBox(height: 28),
 
@@ -236,28 +303,26 @@ void _onNavigationTap(int index) {
 
                   const SizedBox(height: 15),
 
-                  ...DashboardDummyData.recentShipments
-                      .asMap()
-                      .entries
-                      .map((entry) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 13),
-                      child: ShipmentCard(
-                        shipment: entry.value,
-                        onTap: () {
-                          _showComingSoon(
-                            'Détails ${entry.value.trackingNumber}',
-                          );
-                        },
-                      )
-                          .animate()
-                          .fadeIn(
-                            delay: (300 + entry.key * 100).ms,
-                            duration: 450.ms,
+                  if (!_isLoading && _errorMessage == null) ...[
+                    if ((_data?.recent ?? []).isEmpty)
+                      _buildEmptyRecent()
+                    else
+                      ..._data!.recent.asMap().entries.map((entry) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 13),
+                          child: ShipmentCard(
+                            shipment: entry.value,
+                            onTap: () => context.go('/shipments'),
                           )
-                          .slideY(begin: 0.08, end: 0),
-                    );
-                  }),
+                              .animate()
+                              .fadeIn(
+                                delay: (100 + entry.key * 100).ms,
+                                duration: 450.ms,
+                              )
+                              .slideY(begin: 0.08, end: 0),
+                        );
+                      }),
+                  ],
 
                   const SizedBox(height: 10),
 
@@ -269,6 +334,7 @@ void _onNavigationTap(int index) {
               ),
             ),
           ],
+        ),
         ),
       ),
       bottomNavigationBar: _buildBottomNavigation(),
@@ -347,7 +413,7 @@ Widget _buildHeader() {
             ),
             SizedBox(height: 3),
             Text(
-              'Votre logistique, simplifiée.',
+              'Your logistics, simplified.',
               style: TextStyle(
                 color: muted,
                 fontSize: 9,
@@ -374,10 +440,10 @@ Widget _buildHeader() {
               color: const Color(0xFFFFD4BB),
             ),
           ),
-          child: const Center(
+          child: Center(
             child: Text(
-              'SE',
-              style: TextStyle(
+              _customerInitials,
+              style: const TextStyle(
                 color: orange,
                 fontWeight: FontWeight.w900,
                 fontSize: 12,
@@ -392,7 +458,7 @@ Widget _buildHeader() {
 
   Widget _buildNotificationButton() {
     return GestureDetector(
-      onTap: () => _showComingSoon('Notifications'),
+      onTap: () => context.go('/notifications'),
       child: Container(
         width: 42,
         height: 42,
@@ -501,7 +567,7 @@ Widget _buildHeader() {
                         ),
                         SizedBox(width: 5),
                         Text(
-                          'BIENVENUE',
+                          'WELCOME',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 9,
@@ -523,8 +589,8 @@ Widget _buildHeader() {
 
               const SizedBox(height: 18),
 
-              const Text(
-                'Bonjour, Soumaya !',
+              Text(
+                _firstName.isEmpty ? 'Hello!' : 'Hello, $_firstName!',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 23,
@@ -536,7 +602,7 @@ Widget _buildHeader() {
               const SizedBox(height: 8),
 
               const Text(
-                'Prête à expédier ? Gérez toutes vos\nlivraisons depuis un seul endroit.',
+                'Ready to ship? Manage all your\ndeliveries from one place.',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 12,
@@ -550,7 +616,7 @@ Widget _buildHeader() {
               ElevatedButton(
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  _showComingSoon('Création d’une expédition');
+                  context.go('/create-shipment');
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.white,
@@ -570,7 +636,7 @@ Widget _buildHeader() {
                     Icon(Icons.add_rounded, size: 19),
                     SizedBox(width: 7),
                     Text(
-                      'Nouvelle expédition',
+                      'New Shipment',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w900,
@@ -626,38 +692,40 @@ Widget _buildHeader() {
   // --------------------------------------------------
 
   Widget _buildStatistics() {
+    final data = _data;
+
     final items = [
       _StatisticData(
-        title: 'Total expéditions',
-        value: DashboardDummyData.totalShipments,
+        title: 'Total Shipments',
+        value: data?.total ?? 0,
         icon: Icons.inventory_2_rounded,
         color: orange,
         background: const Color(0xFFFFF0E7),
-        trend: '+12 ce mois',
+        trend: '+${data?.thisMonth ?? 0} this month',
       ),
       _StatisticData(
-        title: 'En transit',
-        value: DashboardDummyData.inTransit,
-        icon: Icons.local_shipping_rounded,
-        color: const Color(0xFF3488D8),
-        background: const Color(0xFFEAF3FF),
-        trend: 'En livraison',
-      ),
-      _StatisticData(
-        title: 'Livrées',
-        value: DashboardDummyData.delivered,
-        icon: Icons.check_circle_rounded,
-        color: const Color(0xFF16A36A),
-        background: const Color(0xFFE7F7EF),
-        trend: 'Terminées',
-      ),
-      _StatisticData(
-        title: 'En attente',
-        value: DashboardDummyData.pending,
-        icon: Icons.schedule_rounded,
+        title: 'New Requests',
+        value: data?.newRequests ?? 0,
+        icon: Icons.fiber_new_rounded,
         color: const Color(0xFFF0A020),
         background: const Color(0xFFFFF5E4),
-        trend: 'À traiter',
+        trend: 'To process',
+      ),
+      _StatisticData(
+        title: 'Assigned',
+        value: data?.assigned ?? 0,
+        icon: Icons.assignment_ind_rounded,
+        color: const Color(0xFF3488D8),
+        background: const Color(0xFFEAF3FF),
+        trend: 'With carrier',
+      ),
+      _StatisticData(
+        title: 'Open Tickets',
+        value: data?.openTickets ?? 0,
+        icon: Icons.confirmation_number_rounded,
+        color: const Color(0xFF16A36A),
+        background: const Color(0xFFE7F7EF),
+        trend: 'Support',
       ),
     ];
 
@@ -783,28 +851,28 @@ Widget _buildHeader() {
   Widget _buildQuickActions() {
     final actions = [
       _QuickActionData(
-        title: 'Créer',
-        subtitle: 'Une expédition',
+        title: 'Create',
+        subtitle: 'A shipment',
         icon: Icons.add_box_rounded,
         color: orange,
         background: const Color(0xFFFFF0E7),
-        onTap: () => _showComingSoon('Nouvelle expédition'),
+        onTap: () => context.go('/create-shipment'),
       ),
       _QuickActionData(
-        title: 'Suivre',
-        subtitle: 'Un colis',
+        title: 'Track',
+        subtitle: 'A parcel',
         icon: Icons.radar_rounded,
         color: const Color(0xFF3488D8),
         background: const Color(0xFFEAF3FF),
-        onTap: () => _showComingSoon('Suivi colis'),
+        onTap: () => context.go('/tracking'),
       ),
       _QuickActionData(
         title: 'Support',
-        subtitle: 'Nous contacter',
+        subtitle: 'Contact us',
         icon: Icons.headset_mic_rounded,
         color: const Color(0xFF16A36A),
         background: const Color(0xFFE7F7EF),
-        onTap: () => _showComingSoon('Support client'),
+        onTap: () => context.go('/support'),
       ),
     ];
 
@@ -879,6 +947,71 @@ Widget _buildHeader() {
     );
   }
 
+  Widget _buildErrorCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 40, color: muted),
+          const SizedBox(height: 10),
+          Text(
+            _errorMessage ?? '',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: text,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextButton.icon(
+            onPressed: _loadDashboard,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Try again'),
+            style: TextButton.styleFrom(foregroundColor: orange),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyRecent() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: border),
+      ),
+      child: const Column(
+        children: [
+          Icon(Icons.inventory_2_outlined, size: 40, color: muted),
+          SizedBox(height: 10),
+          Text(
+            'No shipments yet',
+            style: TextStyle(
+              color: text,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          SizedBox(height: 5),
+          Text(
+            'Create your first shipment request.',
+            style: TextStyle(color: muted, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
   // --------------------------------------------------
   // RECENT SHIPMENTS
   // --------------------------------------------------
@@ -891,7 +1024,7 @@ Widget _buildHeader() {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Expéditions récentes',
+                'Recent Shipments',
                 style: TextStyle(
                   color: text,
                   fontSize: 17,
@@ -901,7 +1034,7 @@ Widget _buildHeader() {
               ),
               SizedBox(height: 4),
               Text(
-                'Retrouvez vos dernières opérations',
+                'Your latest shipment requests',
                 style: TextStyle(
                   color: muted,
                   fontSize: 11,
@@ -911,7 +1044,7 @@ Widget _buildHeader() {
           ),
         ),
         TextButton(
-          onPressed: () => _showComingSoon('Toutes les expéditions'),
+          onPressed: () => context.go('/shipments'),
           style: TextButton.styleFrom(
             foregroundColor: orange,
             padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -919,7 +1052,7 @@ Widget _buildHeader() {
           child: const Row(
             children: [
               Text(
-                'Tout voir',
+                'View all',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -969,7 +1102,7 @@ Widget _buildHeader() {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Besoin d’assistance ?',
+                  'Need assistance?',
                   style: TextStyle(
                     color: text,
                     fontSize: 12,
@@ -978,7 +1111,7 @@ Widget _buildHeader() {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Notre équipe est là pour vous aider.',
+                  'Our team is here to help you.',
                   style: TextStyle(
                     color: muted,
                     fontSize: 10,
@@ -988,7 +1121,7 @@ Widget _buildHeader() {
             ),
           ),
           IconButton(
-            onPressed: () => _showComingSoon('Support client'),
+            onPressed: () => context.go('/support'),
             icon: const Icon(
               Icons.arrow_forward_rounded,
               color: orange,
@@ -1008,15 +1141,15 @@ Widget _buildHeader() {
     const items = [
       _NavigationItem(
         icon: Icons.grid_view_rounded,
-        label: 'Accueil',
+        label: 'Home',
       ),
       _NavigationItem(
         icon: Icons.inventory_2_outlined,
-        label: 'Colis',
+        label: 'Shipments',
       ),
       _NavigationItem(
         icon: Icons.add_rounded,
-        label: 'Créer',
+        label: 'Create',
       ),
       _NavigationItem(
         icon: Icons.headset_mic_outlined,
@@ -1024,7 +1157,7 @@ Widget _buildHeader() {
       ),
       _NavigationItem(
         icon: Icons.person_outline_rounded,
-        label: 'Profil',
+        label: 'Profile',
       ),
     ];
 

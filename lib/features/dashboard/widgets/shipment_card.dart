@@ -1,6 +1,5 @@
-
 import 'package:flutter/material.dart';
-import '../data/dashboard_dummy_data.dart';
+import '../models/dashboard_shipment.dart';
 
 class ShipmentCard extends StatelessWidget {
   final DashboardShipment shipment;
@@ -170,7 +169,7 @@ class ShipmentCard extends StatelessWidget {
                     ),
                   ),
                   const Text(
-                    'Voir détails',
+                    'View details',
                     style: TextStyle(
                       color: Color(0xFFF15A00),
                       fontSize: 12,

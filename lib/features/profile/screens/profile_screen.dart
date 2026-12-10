@@ -607,7 +607,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'Create Shipment': '/create-shipment',
       'Track Shipments': '/tracking',
       'Notifications': '/notifications',
-      'Customer Support': '/support',
       'My Support Tickets': '/support',
       'Help Center': '/support',
     };
@@ -1069,37 +1068,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             const SizedBox(height: 15),
 
-            ProfileSection(
-              title: 'Saved Addresses',
-              trailing: TextButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Address management will be available soon.',
-                      ),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                },
-                child: const Text(
-                  'Manage',
-                  style: TextStyle(
-                    color: _orange,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              child: Column(
-                children: [
-                  for (final address in ProfileDummyData.addresses)
-                    _buildAddressCard(address),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 15),
 
             ProfileSection(
               title: 'Account Settings',

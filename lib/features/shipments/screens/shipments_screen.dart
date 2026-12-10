@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -6,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../dashboard/widgets/dashboard_drawer.dart';
+import '../services/shipment_request_service.dart';
 
 // ============================================================
 // SHIPMENT MODEL
@@ -43,6 +43,61 @@ class Shipment {
     required this.description,
     required this.progress,
   });
+
+  static const List<String> _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  static String _formatDate(dynamic value) {
+    final date = DateTime.tryParse('$value')?.toLocal();
+    if (date == null) return '-';
+    return '${_months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  static String _num(dynamic v) {
+    final n = double.tryParse('$v');
+    if (n == null) return '';
+    return n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  }
+
+  /// Builds a shipment from the Laravel API (shipment_requests).
+  factory Shipment.fromApi(Map<String, dynamic> json) {
+    final isAssigned = json['status'] == 'assigned';
+
+    final phone = '${json['recipient_phone'] ?? ''}';
+    final code = '${json['recipient_phone_country_code'] ?? ''}';
+    final carrier = json['carrier'];
+
+    final dims = [json['length'], json['width'], json['height']]
+        .map(_num)
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    final notes = '${json['notes'] ?? ''}'.trim();
+
+    return Shipment(
+      id: '${json['id']}',
+      trackingNumber: '${json['reference']}',
+      recipient: '${json['recipient_name'] ?? ''}',
+      phone: phone.startsWith('+') ? phone : '$code $phone'.trim(),
+      origin: '${json['origin_city']}, ${json['origin_country']}',
+      destination:
+          '${json['destination_city']}, ${json['destination_country']}',
+      date: _formatDate(json['created_at']),
+      estimatedDelivery: 'Pending confirmation',
+      carrier: carrier is Map && carrier['name'] != null
+          ? '${carrier['name']}'
+          : 'Not assigned',
+      status: isAssigned ? 'Assigned' : 'New Request',
+      packageType: '${json['package_type'] ?? ''}',
+      weight: '${_num(json['weight'])} kg',
+      description: notes.isNotEmpty
+          ? notes
+          : (dims.isNotEmpty ? '${dims.join(' x ')} cm' : '-'),
+      progress: isAssigned ? 0.40 : 0.15,
+    );
+  }
 }
 
 // ============================================================
@@ -63,97 +118,59 @@ class _ShipmentsScreenState extends State<ShipmentsScreen> {
 
   final List<String> _filters = [
     'All',
-    'Pending',
-    'Approved',
-    'In Transit',
-    'Delivered',
-    'Cancelled',
+    'New Request',
+    'Assigned',
   ];
 
+  List<Shipment> _shipments = [];
+  Map<String, int> _stats = {
+    'total': 0,
+    'new_request': 0,
+    'assigned': 0,
+  };
 
-final List<Shipment> _shipments = [
-  const Shipment(
-    id: '1',
-    trackingNumber: 'X10-2026-00842',
-    recipient: 'Ahmed Al Mansoori',
-    phone: '+971 50 123 4567',
-    origin: 'Riyadh, Saudi Arabia',
-    destination: 'Dubai, UAE',
-    date: 'Nov 19, 2026',
-    estimatedDelivery: 'Nov 22, 2026',
-    carrier: 'Aramex',
-    status: 'In Transit',
-    packageType: 'Standard Package',
-    weight: '2.5 kg',
-    description: 'Personal items and accessories',
-    progress: 0.65,
-  ),
-  const Shipment(
-    id: '2',
-    trackingNumber: 'X10-2026-00839',
-    recipient: 'Sara Al Nuaimi',
-    phone: '+971 55 234 9876',
-    origin: 'Abu Dhabi, UAE',
-    destination: 'Dubai, UAE',
-    date: 'Nov 18, 2026',
-    estimatedDelivery: 'Nov 21, 2026',
-    carrier: 'DHL Express',
-    status: 'Approved',
-    packageType: 'Document',
-    weight: '0.5 kg',
-    description: 'Business documents',
-    progress: 0.25,
-  ),
-  const Shipment(
-    id: '3',
-    trackingNumber: 'X10-2026-00831',
-    recipient: 'Youssef Al Hashmi',
-    phone: '+971 52 345 6789',
-    origin: 'Doha, Qatar',
-    destination: 'Abu Dhabi, UAE',
-    date: 'Nov 16, 2026',
-    estimatedDelivery: 'Nov 19, 2026',
-    carrier: 'FedEx Express',
-    status: 'Delivered',
-    packageType: 'Large Package',
-    weight: '5.0 kg',
-    description: 'Electronic equipment',
-    progress: 1.0,
-  ),
-  const Shipment(
-    id: '4',
-    trackingNumber: 'X10-2026-00825',
-    recipient: 'Omar Al Mazrouei',
-    phone: '+971 56 456 3210',
-    origin: 'Sharjah, UAE',
-    destination: 'Dubai, UAE',
-    date: 'Nov 20, 2026',
-    estimatedDelivery: 'Pending confirmation',
-    carrier: 'Not assigned',
-    status: 'Pending',
-    packageType: 'Standard Package',
-    weight: '1.2 kg',
-    description: 'Clothing and accessories',
-    progress: 0.10,
-  ),
-  const Shipment(
-    id: '5',
-    trackingNumber: 'X10-2026-00819',
-    recipient: 'Lina Al Khalifa',
-    phone: '+971 58 987 6543',
-    origin: 'Muscat, Oman',
-    destination: 'Dubai, UAE',
-    date: 'Nov 14, 2026',
-    estimatedDelivery: 'Cancelled',
-    carrier: 'Not assigned',
-    status: 'Cancelled',
-    packageType: 'Document',
-    weight: '0.3 kg',
-    description: 'Official documents',
-    progress: 0,
-  ),
-];
+  bool _isLoading = true;
+  String? _errorMessage;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData({bool showLoader = true}) async {
+    if (showLoader) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    try {
+      final results = await Future.wait([
+        ShipmentRequestService.instance.getMyRequests(),
+        ShipmentRequestService.instance.getStats(),
+      ]);
+
+      if (!mounted) return;
+
+      setState(() {
+        _shipments = (results[0] as List<Map<String, dynamic>>)
+            .map(Shipment.fromApi)
+            .toList();
+        _stats = results[1] as Map<String, int>;
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
 
   // ==========================================================
   // FILTERING
@@ -196,16 +213,10 @@ final List<Shipment> _shipments = [
 
   Color _statusColor(String status) {
     switch (status) {
-      case 'Pending':
+      case 'New Request':
         return _yellow;
-      case 'Approved':
+      case 'Assigned':
         return _blue;
-      case 'In Transit':
-        return _orange;
-      case 'Delivered':
-        return _green;
-      case 'Cancelled':
-        return _red;
       default:
         return _muted;
     }
@@ -213,16 +224,10 @@ final List<Shipment> _shipments = [
 
   IconData _statusIcon(String status) {
     switch (status) {
-      case 'Pending':
-        return Icons.hourglass_empty_rounded;
-      case 'Approved':
-        return Icons.check_circle_outline_rounded;
-      case 'In Transit':
-        return Icons.local_shipping_outlined;
-      case 'Delivered':
-        return Icons.task_alt_rounded;
-      case 'Cancelled':
-        return Icons.cancel_outlined;
+      case 'New Request':
+        return Icons.fiber_new_rounded;
+      case 'Assigned':
+        return Icons.assignment_ind_outlined;
       default:
         return Icons.inventory_2_outlined;
     }
@@ -240,11 +245,7 @@ void _handleDrawerNavigation(String item) {
     'Track Shipments': '/shipments',
     'Notifications': '/notifications',
     'My Profile': '/profile',
-    'Saved Addresses': '/addresses',
-    'Shipment History': '/shipments',
-    'Customer Support': '/support',
     'My Support Tickets': '/support',
-    'Help Center': '/support',
     'Settings': '/settings',
     'About X10': '/about',
   };
@@ -522,33 +523,6 @@ void _handleDrawerNavigation(String item) {
 
                   const SizedBox(height: 20),
 
-                  if (shipment.status != 'Cancelled' &&
-                      shipment.status != 'Pending')
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(sheetContext);
-                          context.push(
-                            '/tracking/${shipment.trackingNumber}',
-                          );
-                        },
-                        icon: const Icon(
-                          Icons.location_searching_rounded,
-                          size: 18,
-                        ),
-                        label: const Text('View Tracking History'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _orange,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             );
@@ -565,60 +539,13 @@ void _handleDrawerNavigation(String item) {
   Widget _buildTrackingTimeline(Shipment shipment) {
     final steps = [
       'Request Created',
-      'Request Approved',
       'Assigned to Carrier',
       'Picked Up',
       'In Transit',
       'Delivered',
     ];
 
-    int activeStep;
-
-    switch (shipment.status) {
-      case 'Pending':
-        activeStep = 0;
-        break;
-      case 'Approved':
-        activeStep = 1;
-        break;
-      case 'In Transit':
-        activeStep = 4;
-        break;
-      case 'Delivered':
-        activeStep = 5;
-        break;
-      case 'Cancelled':
-        activeStep = 0;
-        break;
-      default:
-        activeStep = 0;
-    }
-
-    if (shipment.status == 'Cancelled') {
-      return Container(
-        padding: const EdgeInsets.all(13),
-        decoration: BoxDecoration(
-          color: _red.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.cancel_outlined, color: _red),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'This shipment request has been cancelled.',
-                style: TextStyle(
-                  color: _red,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final int activeStep = shipment.status == 'Assigned' ? 1 : 0;
 
     return Column(
       children: List.generate(steps.length, (index) {
@@ -1179,10 +1106,7 @@ void _handleDrawerNavigation(String item) {
         top: false,
         child: RefreshIndicator(
           color: _orange,
-          onRefresh: () async {
-            await Future.delayed(const Duration(milliseconds: 600));
-            if (mounted) setState(() {});
-          },
+          onRefresh: () => _loadData(showLoader: false),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
             children: [
@@ -1257,23 +1181,23 @@ void _handleDrawerNavigation(String item) {
                 children: [
                   _buildStatCard(
                     title: 'Total',
-                    count: _shipments.length,
+                    count: _stats['total'] ?? 0,
                     color: _orange,
                     icon: Icons.inventory_2_outlined,
                   ),
                   const SizedBox(width: 9),
                   _buildStatCard(
-                    title: 'In Transit',
-                    count: _countStatus('In Transit'),
-                    color: _blue,
-                    icon: Icons.local_shipping_outlined,
+                    title: 'New Request',
+                    count: _stats['new_request'] ?? 0,
+                    color: _yellow,
+                    icon: Icons.fiber_new_rounded,
                   ),
                   const SizedBox(width: 9),
                   _buildStatCard(
-                    title: 'Delivered',
-                    count: _countStatus('Delivered'),
-                    color: _green,
-                    icon: Icons.check_circle_outline_rounded,
+                    title: 'Assigned',
+                    count: _stats['assigned'] ?? 0,
+                    color: _blue,
+                    icon: Icons.assignment_ind_outlined,
                   ),
                 ],
               ),
@@ -1393,7 +1317,51 @@ void _handleDrawerNavigation(String item) {
               const SizedBox(height: 17),
 
               // Shipments list
-              if (shipments.isEmpty)
+              if (_isLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 45),
+                  child: Center(
+                    child: CircularProgressIndicator(color: _orange),
+                  ),
+                )
+              else if (_errorMessage != null)
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(color: _border),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 40,
+                        color: _muted,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: _dark,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: _loadData,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Try again'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: _orange,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (shipments.isEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     vertical: 35,
@@ -1422,7 +1390,7 @@ void _handleDrawerNavigation(String item) {
                       ),
                       SizedBox(height: 6),
                       Text(
-                        'Try changing your search or selected filter.',
+                        'Create your first shipment request, or change your search or filter.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: _muted,

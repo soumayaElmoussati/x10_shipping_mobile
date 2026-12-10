@@ -345,7 +345,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       'Create Shipment': '/create-shipment',
       'Track Shipments': '/tracking',
       'Notifications': '/notifications',
-      'Customer Support': '/support',
       'My Support Tickets': '/support',
       'Help Center': '/support',
     };

@@ -156,6 +156,75 @@ Future<Map<String, dynamic>> register({
   }
 
   // =========================================================
+  // FORGOT PASSWORD (OTP BY EMAIL)
+  // =========================================================
+
+  /// Step 1: sends a 6-digit code to the email. Returns seconds before resend.
+  Future<int> forgotPassword({required String email}) async {
+    try {
+      final response = await _dio.post(
+        '/auth/forgot-password',
+        data: {'email': email.trim().toLowerCase()},
+      );
+
+      final data = response.data is Map ? response.data['data'] : null;
+
+      return (data is Map ? data['resend_in'] : null) as int? ?? 60;
+    } on DioException catch (e) {
+      throw Exception(_getErrorMessage(e));
+    }
+  }
+
+  /// Step 2: verifies the OTP. Returns the short-lived reset token.
+  Future<String> verifyResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/auth/verify-reset-otp',
+        data: {
+          'email': email.trim().toLowerCase(),
+          'otp': otp,
+        },
+      );
+
+      final data = response.data is Map ? response.data['data'] : null;
+      final token = data is Map ? data['reset_token']?.toString() : null;
+
+      if (token == null || token.isEmpty) {
+        throw Exception('Invalid server response.');
+      }
+
+      return token;
+    } on DioException catch (e) {
+      throw Exception(_getErrorMessage(e));
+    }
+  }
+
+  /// Step 3: sets the new password.
+  Future<void> resetPassword({
+    required String email,
+    required String resetToken,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    try {
+      await _dio.post(
+        '/auth/reset-password',
+        data: {
+          'email': email.trim().toLowerCase(),
+          'reset_token': resetToken,
+          'password': password,
+          'password_confirmation': passwordConfirmation,
+        },
+      );
+    } on DioException catch (e) {
+      throw Exception(_getErrorMessage(e));
+    }
+  }
+
+  // =========================================================
   // GET CURRENT CUSTOMER TOKEN
   // =========================================================
 

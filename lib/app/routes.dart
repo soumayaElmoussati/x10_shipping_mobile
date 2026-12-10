@@ -9,6 +9,7 @@ import '../features/authentication/screens/register_screen.dart';
 import '../features/authentication/screens/forgot_password_screen.dart';
 import '../features/authentication/screens/reset_password_screen.dart';
 import '../features/authentication/screens/verify_account_screen.dart';
+import '../features/authentication/screens/verify_reset_otp_screen.dart';
 import '../features/dashboard/screens/dashboard_screen.dart';
 import '../features/support/screens/support_tickets_screen.dart';
 import '../features/shipments/screens/shipments_screen.dart';
@@ -44,8 +45,17 @@ class AppRoutes {
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
       GoRoute(
+        path: '/verify-reset-otp',
+        builder: (context, state) => VerifyResetOtpScreen(
+          email: state.uri.queryParameters['email'] ?? '',
+        ),
+      ),
+      GoRoute(
         path: '/reset-password',
-        builder: (context, state) => const ResetPasswordScreen(),
+        builder: (context, state) => ResetPasswordScreen(
+          email: state.uri.queryParameters['email'] ?? '',
+          resetToken: state.uri.queryParameters['token'] ?? '',
+        ),
       ),
       GoRoute(
   path: '/verify-account',
