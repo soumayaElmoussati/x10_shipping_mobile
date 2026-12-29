@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -145,10 +144,10 @@ Future<void> _register() async {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Your account has been created successfully. You can now log in.',
+          'Your account has been created and is waiting for approval by our team. You will be able to log in once it is approved.',
         ),
         backgroundColor: Color(0xFF16A36A),
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 7),
       ),
     );
 

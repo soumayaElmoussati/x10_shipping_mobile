@@ -92,6 +92,32 @@ class ShipmentRequestService {
     }
   }
 
+  /// POST /shipment-requests/quote
+  /// Price estimate (total only) shown before the request is sent.
+  /// Returns null when it cannot be fetched: the estimate is optional and
+  /// must never block the request.
+  Future<Map<String, dynamic>?> getQuote(
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _dio.post(
+        '/shipment-requests/quote',
+        data: payload,
+        options: await _authOptions(),
+      );
+
+      final body = response.data;
+
+      if (body is Map && body['success'] == true && body['data'] is Map) {
+        return Map<String, dynamic>.from(body['data']);
+      }
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// GET /shipment-requests
   Future<List<Map<String, dynamic>>> getMyRequests({
     int page = 1,

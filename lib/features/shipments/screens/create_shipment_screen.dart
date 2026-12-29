@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -67,8 +69,81 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   DateTime? _preferredDate;
   bool _isSubmitting = false;
 
+  // Price estimate shown before the request is sent (total only)
+  Map<String, dynamic>? _quote;
+  bool _isQuoting = false;
+  Timer? _quoteTimer;
+  int _quoteRequestId = 0;
+  String _lastQuoteKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+
+    for (final controller in [
+      _weightController,
+      _lengthController,
+      _widthController,
+      _heightController,
+    ]) {
+      controller.addListener(_scheduleQuote);
+    }
+  }
+
+  // Waits for the user to stop typing, then asks the server for the price.
+  void _scheduleQuote() {
+    _quoteTimer?.cancel();
+    _quoteTimer = Timer(
+      const Duration(milliseconds: 600),
+      _refreshQuote,
+    );
+  }
+
+  Future<void> _refreshQuote() async {
+    final weight = double.tryParse(_weightController.text.trim());
+
+    if (weight == null || weight <= 0) {
+      _lastQuoteKey = '';
+      if (mounted) {
+        setState(() {
+          _quote = null;
+          _isQuoting = false;
+        });
+      }
+      return;
+    }
+
+    final payload = <String, dynamic>{
+      'origin_country': _originCountry,
+      'destination_country': _destinationCountry,
+      'destination_city': _destinationCity,
+      'weight': weight,
+      'length': double.tryParse(_lengthController.text.trim()),
+      'width': double.tryParse(_widthController.text.trim()),
+      'height': double.tryParse(_heightController.text.trim()),
+    };
+
+    final key = payload.toString();
+    if (key == _lastQuoteKey) return;
+    _lastQuoteKey = key;
+
+    final requestId = ++_quoteRequestId;
+    if (mounted) setState(() => _isQuoting = true);
+
+    final result = await ShipmentRequestService.instance.getQuote(payload);
+
+    // Ignore the answer if the form changed while waiting.
+    if (!mounted || requestId != _quoteRequestId) return;
+
+    setState(() {
+      _quote = result;
+      _isQuoting = false;
+    });
+  }
+
   @override
   void dispose() {
+    _quoteTimer?.cancel();
     _pickupAddressController.dispose();
     _recipientNameController.dispose();
     _recipientPhoneController.dispose();
@@ -837,6 +912,8 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
               _buildNotesSection(),
 
               const SizedBox(height: 24),
+              _buildPriceEstimate(),
+              const SizedBox(height: 16),
               _buildNotice(),
               const SizedBox(height: 24),
 
@@ -1020,6 +1097,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                   _pickupCoordinates = null;
                   _pickupAddressController.clear();
                 });
+                _scheduleQuote();
               },
             ),
             const SizedBox(height: 15),
@@ -1126,6 +1204,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                   _deliveryAddressController.clear();
                   _phoneCountry = value;
                 });
+                _scheduleQuote();
               },
             ),
             const SizedBox(height: 15),
@@ -1147,6 +1226,7 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
                   _destinationCity = value;
                   _deliveryCoordinates = null;
                 });
+                _scheduleQuote();
               },
             ),
             const SizedBox(height: 15),
@@ -1971,6 +2051,88 @@ class _CreateShipmentScreenState extends State<CreateShipmentScreen> {
   // --------------------------------------------------
   // NOTICE
   // --------------------------------------------------
+
+  // --------------------------------------------------
+  // PRICE ESTIMATE
+  // --------------------------------------------------
+
+  Widget _buildPriceEstimate() {
+    final quote = _quote;
+    final total = quote?['total'];
+    final currency = quote?['currency']?.toString() ?? 'AED';
+
+    String value;
+    String caption;
+
+    if (_isQuoting) {
+      value = '...';
+      caption = 'Calculating the price...';
+    } else if (_weightController.text.trim().isEmpty) {
+      value = '--';
+      caption = 'Enter the package weight to see the estimated price.';
+    } else if (quote != null && quote['available'] == true && total is num) {
+      value = '${total.toStringAsFixed(2)} $currency';
+      caption = 'The final price is confirmed once your request is reviewed.';
+    } else {
+      value = 'On request';
+      caption = quote?['message']?.toString() ??
+          'The price will be confirmed after review.';
+    }
+
+    return _buildCard(
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: _primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.payments_outlined,
+              color: _primary,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Estimated price',
+                  style: TextStyle(
+                    color: _muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    color: _dark,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  caption,
+                  style: const TextStyle(
+                    color: _muted,
+                    fontSize: 10,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildNotice() {
     return Container(

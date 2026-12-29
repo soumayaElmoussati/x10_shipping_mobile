@@ -5,7 +5,7 @@ class ApiClient {
   ApiClient._();
 
   // Android emulator:
-  static const String baseUrl = 'http://127.0.0.1:8000/api/v1';
+  static const String baseUrl = 'http://89.117.58.109/api/v1';
 
   static final Dio dio = Dio(
     BaseOptions(
